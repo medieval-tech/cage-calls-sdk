@@ -1,20 +1,22 @@
-export type Entry = {
-    id: number;
-    rarity: number;
-    definitionId: bigint;
-    tokenId: bigint | null;
+export declare const PRIZE_KINDS: readonly ["tokens", "nft", "mint"];
+export type Prize = {
+    kind: (typeof PRIZE_KINDS)[number];
+    contract: string;
+    value: bigint;
+    count: number;
 };
-export type PoolOpened = {
-    type: "PoolOpened";
-    pool: bigint;
-    collection: string;
-    definitions: bigint[];
-};
+export declare const lineOf: (prizes: readonly {
+    count: number;
+}[], entry: number) => number;
 export type PoolCreated = {
     type: "PoolCreated";
     pool: bigint;
     winners: number;
-    counts: number[];
+};
+export type PoolOpened = {
+    type: "PoolOpened";
+    pool: bigint;
+    prizes: Prize[];
 };
 export type Credit = {
     type: "TicketsCredited";
@@ -38,28 +40,33 @@ export type Settled = {
     id: bigint;
     player: string;
     entry: number;
-    rarity: number;
     kept: boolean;
-    definitionId: bigint;
+};
+export type Delivered = {
+    type: "PrizeDelivered";
+    pool: bigint;
+    player: string;
+    entry: number;
     tokenId: bigint;
 };
-export type PoolEvent = PoolCreated | PoolOpened | Credit | Action | Settled;
+export type PoolEvent = PoolCreated | PoolOpened | Credit | Action | Settled | Delivered;
 export type Player = {
     tickets: number;
-    escrow: Entry | null;
-    kept: Entry | null;
+    escrow: number | null;
+    kept: number | null;
+    delivered: boolean;
+    tokenId: bigint | null;
 };
 export type Replay = {
     pool: bigint;
     created: boolean;
-    opened: boolean;
-    counts: number[];
-    minted: Map<bigint, number>;
+    winners: number;
+    prizes: Prize[];
     actions: Action[];
     settlements: Settled[];
-    deck: Entry[];
+    deck: number[];
     players: Map<string, Player>;
-    results: Map<bigint, Entry>;
+    results: Map<bigint, number>;
     cursor: bigint;
     queued: bigint;
     settled: bigint;
@@ -73,6 +80,7 @@ export declare function createReplay(pool: bigint): Replay;
  * On contradictory evidence discard the state; on a reorg rebuild from canonical history.
  */
 export declare function applyEvents(state: Replay, events: readonly PoolEvent[], blockHashes: ReadonlyMap<number, string>): Replay;
+export declare const remainingOf: ({ prizes, deck }: Replay) => number[];
 /** Full replay uses the same transition as incremental updates. */
 export declare function replay(events: readonly PoolEvent[], blockHashes: ReadonlyMap<number, string>, poolId: bigint): Replay;
 export type RawEvent = {
@@ -81,11 +89,6 @@ export type RawEvent = {
     data: string[];
 };
 export declare const SETTLE_BLOCKS = 10;
-export declare const names: readonly ["PoolCreated", "PoolOpened", "TicketsCredited", "ActionQueued", "ActionSettled"];
+export declare const names: PoolEvent["type"][];
 export declare function decodeEvent(event: RawEvent, gacha: string): PoolEvent | null;
-/** A pre-confirmed receipt can have a block number without a usable block hash. */
-export declare function sealedReceiptHash(receipt: {
-    block_number?: number;
-    block_hash?: string;
-    finality_status?: string;
-}): string | null;
+export declare const sealedHash: (x: any) => string | null;

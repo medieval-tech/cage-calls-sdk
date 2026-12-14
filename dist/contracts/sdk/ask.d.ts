@@ -1,0 +1,38 @@
+import type { Call } from "./calls.ts";
+import { type Sending } from "./send.ts";
+import { type Contracts } from "./session.ts";
+export type Ask = {
+    kind: "create";
+    recover: boolean;
+} | {
+    kind: "play";
+    sessionPub: string;
+    expiresAt: number;
+} | {
+    kind: "call";
+    call: Call;
+    before: number;
+    nonce: string;
+};
+export type Signing = Exclude<Ask, {
+    kind: "create";
+}>;
+export type Opened = {
+    ask: Ask;
+    challenge: string | null;
+    email: string;
+    wallet: string | null;
+    credentialId: string | null;
+};
+export type Proof = {
+    credentialId: string;
+    authenticatorData: string;
+    clientDataJSON: string;
+    signature: string;
+};
+export declare function ownerCall(wallet: string, call: Call): "pause" | "cancel" | {
+    what: Sending;
+    to: string;
+} | null;
+export declare const signingHash: (chainId: string, contracts: Contracts, wallet: string, ask: Signing) => string;
+export declare const digestOf: (secret: string) => string;

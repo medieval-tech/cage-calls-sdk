@@ -1,6 +1,11 @@
 import { type TypedData } from "starknet";
 import type { MatchId } from "../../indexer/api.ts";
-import type { Call } from "./calls.ts";
+import { type Opened } from "./ask.ts";
+import { type Call } from "./calls.ts";
+import type { Deployment } from "./deployments.ts";
+import { type MigrationChain } from "./migration.ts";
+import { type Sending } from "./send.ts";
+import { type Contracts } from "./session.ts";
 export type Bytes = Uint8Array;
 export type Passkey = {
     create(o: {
@@ -13,6 +18,7 @@ export type Passkey = {
     get(o: {
         challenge: Bytes;
         rpId: string;
+        credentialId?: Bytes;
     }): Promise<{
         credentialId: Bytes;
         authenticatorData: Bytes;
@@ -20,42 +26,52 @@ export type Passkey = {
         signature: Bytes;
     }>;
 };
+export type Tab = {
+    open(url: string): Promise<string | null>;
+};
 export type KeyValue = {
     get(key: string): Promise<string | null>;
     set(key: string, value: string): Promise<void>;
+    remove(key: string): Promise<void>;
+    keys(prefix: string): Promise<string[]>;
 };
-export type Chain = {
+export type Chain = Pick<MigrationChain, "getEvents"> & {
     callContract(call: {
         contractAddress: string;
         entrypoint: string;
         calldata: string[];
-    }): Promise<string[]>;
-    waitForTransaction(txHash: string): Promise<any>;
+    }, block?: number): Promise<string[]>;
+    getTransactionReceipt(txHash: string): Promise<any>;
     getBlock(block: number): Promise<any>;
     getBlockNumber(): Promise<number>;
 };
 export type AccountConfig = {
+    deployment: Contracts & Pick<Deployment, "chainId" | "guardian" | "guardianFromBlock">;
     service: string;
     readApi: string;
     origin: string;
     rpId: string;
-    gacha: string;
-    calls: string;
     chain: Chain;
-    passkey: Passkey;
+    passkey: Passkey | Tab;
     storage: KeyValue;
     fetch?: typeof fetch;
 };
-export declare const ESCAPE_STATUSES: readonly ["none", "waiting", "ready", "expired"];
+declare const ESCAPE_STATUSES: readonly ["none", "waiting", "ready", "expired"];
 export type Escape = {
     status: (typeof ESCAPE_STATUSES)[number];
     readyAt: number | null;
 };
+export declare const escapeOf: (felts: string[] | null) => Escape;
+export type Controller = {
+    address: string;
+    signMessage(t: TypedData): Promise<string[]>;
+};
 export type Me = {
     address: string;
     publicKeyX: string;
+    deployKeyX: string;
+    salt: string;
     deployed: boolean;
-    recovery: Escape;
     canRecover: boolean;
 };
 export type Session = {
@@ -74,49 +90,75 @@ export type Pending = {
     match: MatchId;
     baseline: string;
 };
+export type UnconfirmedSend = {
+    call: Call;
+    hash: string;
+    from: number;
+    nonce: string;
+    before: number;
+    body?: unknown;
+};
 export type Saved = {
     session?: Session;
     pending?: Pending;
+    owner?: string;
 };
-export type AccountErrorCode = "storage" | "expired" | "unsent" | "reverted" | "timeout" | "outdated";
-export declare function until<T>(what: string, read: () => Promise<T>, ok: (v: T) => boolean, secs?: number): Promise<T>;
+export type AccountErrorCode = "storage" | "expired" | "unsent" | "reverted" | "timeout" | "outdated" | "swapped" | "not_address" | "not_wallet" | "own_wallet" | "unused_address" | "cut_address" | "not_held" | "wrong_wallet" | "other_passkey" | "recovering" | "not_back";
+export declare function until<T>(what: string, read: () => Promise<T>, ok: (v: T) => boolean, secs?: number, rest?: (_v: T) => number): Promise<T>;
+export declare const untilBlock: (chain: Pick<Chain, "getBlockNumber">, block: number) => Promise<number>;
 export declare const live: (s?: Session) => boolean;
 export declare function accountClient(c: AccountConfig): {
     read: <P extends import("./read.ts").ReadPath>(path: P, query: import("../../indexer/api.ts").Api[P]["query"]) => Promise<import("../../indexer/api.ts").Api[P]["response"]>;
     store: (me: Me) => Promise<{
+        mine: () => boolean;
         get: () => Saved;
-        keep(patch: Partial<Saved>): Promise<void>;
+        keep: (patch: Partial<Saved>) => Promise<void>;
+        clearPending: (nonce: string) => Promise<void>;
     }>;
     act: (me: Me, s: {
+        mine: () => boolean;
         get: () => Saved;
-        keep(patch: Partial<Saved>): Promise<void>;
-    }, name: "claim" | "strike" | "keep" | "pick" | "faucet" | "settle" | "link" | "settleClaim" | "migrate", match: MatchId, calls: Call[], say: (status: string, event?: {
-        action: "claim" | "strike" | "keep" | "pick" | "faucet" | "settle" | "link" | "settleClaim" | "migrate";
+        keep: (patch: Partial<Saved>) => Promise<void>;
+        clearPending: (nonce: string) => Promise<void>;
+    }, name: "claim" | "strike" | "keep" | "link" | "pick" | "faucet" | "settleClaim" | "migrate", match: MatchId, calls: Call[], say: (status: string, event?: {
+        action: "claim" | "strike" | "keep" | "link" | "pick" | "faucet" | "settleClaim" | "migrate";
         stage: "sending" | "confirming" | "done";
-        again?: "claim" | "strike" | "keep" | "pick" | "faucet" | "settle" | "link" | "settleClaim" | "migrate";
+        again?: "claim" | "strike" | "keep" | "link" | "pick" | "faucet" | "settleClaim" | "migrate";
     }) => void) => Promise<boolean>;
+    bring: (me: Me, s: {
+        mine: () => boolean;
+        get: () => Saved;
+        keep: (patch: Partial<Saved>) => Promise<void>;
+        clearPending: (nonce: string) => Promise<void>;
+    }, match: MatchId, say: (state: "drawing" | "arriving") => void) => Promise<void>;
     poolView: (match: MatchId, player: string) => Promise<{
         tickets: number;
-        escrow: import("./replay.ts").Entry | null;
-        kept: import("./replay.ts").Entry | null;
+        remaining: number[];
+        escrow: {
+            entry: number;
+            line: number;
+            prize: import("./replay.ts").Prize;
+        } | null;
+        kept: {
+            delivered: boolean;
+            tokenId: bigint | null;
+            entry: number;
+            line: number;
+            prize: import("./replay.ts").Prize;
+        } | null;
         count: number;
         last: bigint;
         cursor: bigint;
-        settled: bigint;
         ahead: number;
         mintsAt: number;
-        head: number;
     }>;
     myPick: (match: MatchId, player: string) => Promise<import("../../indexer/api.ts").PickRow>;
-    callsBalance: (player: string) => Promise<bigint>;
+    balanceOf: (token: string, player: string) => Promise<bigint>;
     nextFaucetAt: (player: string) => Promise<number>;
-    sendCode: (email: string) => Promise<any>;
+    sendCode: (email: string, league?: number | null) => Promise<any>;
     signInWithCode: (email: string, otp: string) => Promise<any>;
     signOut: () => Promise<any>;
-    signInWithController(chainId: string, controller: {
-        address: string;
-        signMessage(t: TypedData): Promise<string[]>;
-    }): Promise<void>;
+    signInWithController(controller: Controller): Promise<void>;
     providers: () => Promise<string[]>;
     socialSignInUrl: (provider: string, back: string) => Promise<string>;
     wallet(): Promise<{
@@ -125,18 +167,39 @@ export declare function accountClient(c: AccountConfig): {
     }>;
     createPasskey: () => Promise<any>;
     openSession(me: Me, s: {
+        mine: () => boolean;
         get: () => Saved;
-        keep(patch: Partial<Saved>): Promise<void>;
+        keep: (patch: Partial<Saved>) => Promise<void>;
+        clearPending: (nonce: string) => Promise<void>;
     }): Promise<void>;
+    signLink(me: Me, s: {
+        mine: () => boolean;
+        get: () => Saved;
+        keep: (patch: Partial<Saved>) => Promise<void>;
+        clearPending: (nonce: string) => Promise<void>;
+    }, controller: Controller): Promise<string[]>;
     revokeSession(me: Me, s: {
+        mine: () => boolean;
         get: () => Saved;
-        keep(patch: Partial<Saved>): Promise<void>;
+        keep: (patch: Partial<Saved>) => Promise<void>;
+        clearPending: (nonce: string) => Promise<void>;
     }): Promise<void>;
+    checkAddress: (me: Me, text: string) => Promise<{
+        address: string;
+        used: boolean;
+    }>;
+    openSends: (me: Me) => Promise<UnconfirmedSend[]>;
+    send: (me: Me, what: Sending, to: string, anyway?: boolean) => Promise<void>;
+    checkSend: (me: Me, p: UnconfirmedSend) => Promise<void>;
+    openAsk(code: string, signs: string | null): Promise<Opened>;
+    answerAsk(code: string, o: Opened): Promise<string>;
     beginRecovery(): Promise<void>;
-    cancelRecovery: (me: Me) => Promise<void>;
-    finishRecovery(): Promise<boolean>;
+    recovery: (address: string) => Promise<Escape>;
+    cancelRecovery(address: string, readyAt: number): Promise<void>;
+    finishRecovery(): Promise<void>;
 };
 export type Account = ReturnType<typeof accountClient>;
 export type AccountStore = Awaited<ReturnType<Account["store"]>>;
 export type ActionName = Parameters<Account["act"]>[2];
 export type ActionEvent = NonNullable<Parameters<Parameters<Account["act"]>[5]>[1]>;
+export {};

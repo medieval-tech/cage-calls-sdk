@@ -1,13 +1,22 @@
+export declare const hex: (n: string | number | bigint) => string;
+export declare const limbs: (value: bigint) => bigint[];
+export declare const u256: (felts: string[], i?: number) => bigint;
+export declare const LEAGUE_SPAN: bigint;
+export declare const matchIdOf: (league: number, number: number) => `${bigint}`;
 export declare const VIRTUAL_UNIT: bigint;
-export declare const TICKET_CAP = 10n;
-export declare function seedAmounts(funding: bigint, input: readonly bigint[]): bigint[];
-export declare function quote(stake: bigint, numerator: bigint, denominator: bigint, unit: bigint, cap?: bigint): {
-    lockedAmount: bigint;
-    baseTickets: bigint;
-    bonusNumerator: bigint;
-    bonusDenominator: bigint;
+export declare const MAX_OUTCOMES = 32;
+export declare function seedAmounts(funding: bigint, weights: readonly bigint[]): bigint[];
+export declare const quote: (stake: bigint, numerator: bigint, denominator: bigint) => bigint;
+export type TicketTerms = {
+    stakeAmount: bigint | string;
+    ticketCap: number;
 };
-export declare function ticketRoll(locked: bigint, random: bigint, unit: bigint, cap?: bigint): bigint;
+export declare function ticketsFor(locked: bigint, terms: TicketTerms): {
+    base: bigint;
+    bonus: bigint;
+    unit: bigint;
+};
+export declare function ticketRoll(locked: bigint, random: bigint, terms: TicketTerms): bigint;
 export declare function rollRandom(chain: string, league: string, match: bigint, player: string, block: bigint, blockHash: string): bigint;
 export type Resolution = {
     kind: "outcome";
@@ -31,10 +40,9 @@ export type MatchStatus = {
     finalizedAt: number;
 };
 export type MatchSummary = {
-    leagueId: number;
     seasonId: bigint;
-    sponsor: bigint;
     eventName: string;
+    title: string;
     opensAt: number;
     closesAt: number;
     resolveAt: number;
@@ -42,15 +50,13 @@ export type MatchSummary = {
     outcomes: {
         participantId: bigint;
         label: string;
-        category: string;
-        selectable: boolean;
         seedAmount: bigint;
     }[];
     stakeToken: string;
     stakeAmount: bigint;
+    ticketCap: number;
     status: MatchStatus;
     createdAt: number;
-    ticketCap: number;
     outcomeCounts: number[];
     numerators: bigint[];
     denominator: bigint;
@@ -64,12 +70,14 @@ export declare class Felts {
     constructor(f: readonly string[], i?: number);
     next(): bigint;
     u256(): bigint;
+    int(): number;
+    bool(): boolean;
+    list<T>(read: () => T): T[];
     /** A Cairo ByteArray: full 31-byte words, then the pending word and its length. */
     bytes(): string;
     resolution(): Resolution;
     done(): void;
 }
-export declare const hex: (n: string | number | bigint) => string;
 export declare function parseMatch(felts: readonly string[]): MatchSummary | null;
 export type ParticipantView = {
     name: string;
@@ -84,22 +92,18 @@ export declare const parseParticipantSet: (event: {
     keys: readonly string[];
     data: readonly string[];
 }) => ParticipantEntry;
-export declare const withoutResolver: (data: readonly string[]) => string[];
 export type LeagueView = {
     leagueId: number;
     admin: string;
-    collection: string;
     name: string;
+    details: string;
 };
 export type AllowedToken = {
     address: string;
-    symbol: string;
-    decimals: number;
+    symbol: string | null;
+    decimals: number | null;
+    allowed: boolean;
 };
-export declare const parseLeagueCreated: (event: {
-    keys: readonly string[];
-    data: readonly string[];
-}) => LeagueView;
 export type ClaimResult = {
     kind: "won";
     amount: bigint;

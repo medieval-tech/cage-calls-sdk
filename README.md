@@ -1,6 +1,6 @@
 # @medievaltech/cage-calls-sdk
 
-The one client for CageCalls: the account (sign-in, passkey, play session, relay), the transaction builders for the League, Gacha and RelicNFT, the read API client, and the migration from the old Controller account. The CageCalls web app is built on it; a mobile app and an operator's portal make the same calls.
+The one client for CageCalls: the account (sign-in, passkey, play session, relay), the transaction builders for the League, its prize pools and the prize contracts, the read API client, and the migration from the old Controller account. The CageCalls web app is built on it; a mobile app and an operator's portal make the same calls.
 
 ```sh
 npm install @medievaltech/cage-calls-sdk@next
@@ -22,20 +22,30 @@ The app supplies three things the SDK cannot do itself: the passkey ceremony, a 
 
 ```ts
 const account = accountClient({
+  deployment: SEPOLIA,
   service: "https://api.cagecalls.test/account",
   readApi: "https://api.cagecalls.test",
   origin: "https://cagecalls.test",
   rpId: "cagecalls.test",
-  gacha: GACHA,
-  calls: TOKEN,
   chain: provider,
   passkey: nativePasskey,
-  storage: { get: (k) => asyncStorage.getItem(k), set: (k, v) => asyncStorage.setItem(k, v) },
+  storage: {
+    get: (k) => asyncStorage.getItem(k),
+    set: (k, v) => asyncStorage.setItem(k, v),
+    remove: (k) => asyncStorage.removeItem(k),
+    keys: async (prefix) => (await asyncStorage.getAllKeys()).filter((k) => k.startsWith(prefix)),
+  },
   fetch: fetcher,
 });
 ```
 
-`passkey.create({ challenge, rpId })` returns `{ attestationObject, clientDataJSON }` and `passkey.get({ challenge, rpId })` returns `{ credentialId, authenticatorData, clientDataJSON, signature }`, all as bytes, from a resident ES256 credential with user verification. `origin` and `rpId` are the CageCalls web address the passkey is bound to.
+The SDK never has a key sign what the service alone says: it works out every transaction and play-session hash from what you asked for, and signs the service's own challenges only in their one shape. Anything else throws with `code: "swapped"` and nothing is sent.
+
+`passkey.create({ challenge, rpId })` returns `{ attestationObject, clientDataJSON }` and `passkey.get({ challenge, rpId })` returns `{ credentialId, authenticatorData, clientDataJSON, signature }`, all as bytes, from a resident ES256 credential with user verification. `origin` and `rpId` are the CageCalls web address the passkey is bound to. When `passkey.get` also receives `credentialId`, offer only that passkey.
+
+Android gives an app its own origin, which the wallet refuses, so there the passkey step is done on the CageCalls site in a browser tab. Pass `passkey: { open }` instead: `open(url)` opens `url` in a tab of a browser you name (a Custom Tab with that browser's package, so that no other app is offered the link) and resolves with the whole address the player came back on, or `null` when they came back without one. The app registers that address' scheme: `com.cagecallsmobile.amma://` on Sepolia, `xyz.medievaltech.amma://` on mainnet. Every other call in this guide stays the same. `createPasskey`, `openSession`, `revokeSession`, `send`, `beginRecovery` and `cancelRecovery` each open one tab and need a signed-in player; playing opens none. A step that did not come back throws `not_back`: nothing was sent, ask again. `openAsk` and `answerAsk` are the site's half of that tab, not for an app.
+
+A native app keeps every cookie the service sets, with its end, through a restart of the app, and sends them back with no `Origin` header; never set one. One is the session's; another ties an emailed code to the app that asked for it, so a code asked for elsewhere does not sign in here. A request whose `Origin` is not the site's is refused.
 
 ## 2. Sign in, then the passkey the first time
 
@@ -57,12 +67,13 @@ const store = await account.store(me);
 if (!live(store.get().session)) await account.openSession(me, store);
 ```
 
-`account.revokeSession(me, store)` ends it early (one passkey prompt).
+`account.revokeSession(me, store)` ends it early (one passkey prompt, or none when the chain already shows it revoked).
 
 ## 4. Reads
 
 ```ts
 const matches = await account.read("/v1/matches", { league: 1 });
+const match = matches.find((m) => m.matchId === matchId)!;
 const mine = await account.read("/v1/picks", { player: me.address });
 ```
 
@@ -72,7 +83,7 @@ The type `Api` lists every route with its query and its answer. A failed read th
 
 `act` stores the signed action before sending it, resends that same signed action after a lost answer, and returns `true` only once the effect of the action asked for is read back. It returns `false` when it finished an older stored action instead; call it again. `say` receives the status lines.
 
-A pick takes the match's one stake (`stakeAmount` from `/v1/matches`) and the locked amount the player was quoted (`QUOTED`, `quote(...).lockedAmount`): a pick that would lock less, because other picks moved the odds first, is refused with `odds moved`, and nothing is spent. For a match staked in a token (`stakeToken` not `0x0`) the same action first approves exactly that stake to the League; a virtual match takes `VIRTUAL_UNIT` and no approve.
+A pick takes the match's one stake (`stakeAmount` from `/v1/matches`) and the locked amount the player was quoted (`QUOTED`, `quote(...)`): a pick that would lock less, because other picks moved the odds first, is refused with `odds moved`, and nothing is spent. For a match staked in a token (`stakeToken` not `0x0`) the same action first approves exactly that stake to the League; a virtual match takes `VIRTUAL_UNIT` and no approve.
 
 ```ts
 await account.act(me, store, "pick", matchId, [tokenCalls(TOKEN).approve(LEAGUE, STAKE), leagueCalls(LEAGUE).pick(matchId, 0, STAKE, QUOTED)], say);
@@ -85,11 +96,11 @@ await account.act(me, store, "claim", matchId, [leagueCalls(LEAGUE).claim(matchI
 const pick = await account.myPick(matchId, me.address);
 if (pick?.claim.kind === "rollPending") {
   const block = pick.claim.entropyBlock, sealed = await provider.getBlock(block);
-  const won = ticketRoll(BigInt(pick.lockedAmount), rollRandom(CHAIN, LEAGUE, BigInt(matchId), me.address, BigInt(block), sealed.block_hash), STAKE);
+  const won = ticketRoll(BigInt(pick.lockedAmount), rollRandom(CHAIN, LEAGUE, BigInt(matchId), me.address, BigInt(block), sealed.block_hash), match);
   if ((await provider.getBlockNumber()) >= block + 10) await account.act(me, store, "settleClaim", matchId, [leagueCalls(LEAGUE).settleClaim(matchId, me.address)], say);
 ```
 
-Strike, then reroll (the same call while a relic is in escrow) or keep. The relic drawn is known when the strike's block is sealed: `poolView` replays the pool from the read API plus the player's own receipts.
+Strike, then reroll (the same call while a prize is in escrow) or keep. The prize drawn is known when the strike's block is sealed: `poolView` replays the pool from the read API plus the player's own receipts. `escrow` and `kept` are `{ entry, line, prize }`: `prize` is what the winner gets (`tokens`: `value` is the amount; `nft`: `value` is the token ID; `mint`: `value` is the definition). `remaining` counts what is left of each line, without the prizes drawn by a strike not settled yet.
 
 ```ts
 await account.act(me, store, "strike", matchId, [gachaCalls(GACHA).strike(matchId)], say);
@@ -98,16 +109,30 @@ if (view.escrow) await account.act(me, store, "strike", matchId, [gachaCalls(GAC
 await account.act(me, store, "keep", matchId, [gachaCalls(GACHA).keep(matchId)], say);
 ```
 
-A kept relic is minted when its keep settles. The relay puts settles after a keep, so a keep whose strike is at least `SETTLE_BLOCKS` old mints in its own transaction. Otherwise `poolView` gives `ahead` (actions still to settle, up to the player's last) and `mintsAt` (the block from which they can). From that block, `gachaCalls(GACHA).settleAhead(matchId, view.ahead)`, sent with `act(..., "settle", ...)`, settles them all, at most `MAX_CALLS` (the relay's limit per transaction).
+The app brings the prize by itself, with no tap: after each strike and keep, and for every pool of `/v1/tickets` where the player kept a prize not delivered yet when they come back, call `account.bring(me, store, matchId, (state) => …)`. It says `drawing` until the draw is known and `arriving` once a prize is kept, waits for the first block in which the player's last action can settle (10 blocks after a strike), settles up to that action and no further, and returns once the prize is in the wallet; it returns at once when the player kept nothing. A stranger, or another device, that settles first is no error. When the prize contract refused the delivery it asks for it once more, then throws: the prize stays the winner's and the next call tries again. Run one at a time for a pool, and only while play is unlocked; it signs with the play session and never disturbs an action saved on the device. Never show a block count: the prize is the player's as soon as it is drawn and kept.
+
+### Send a token or a relic
+
+One passkey prompt sends one token amount or one relic. The SDK builds and signs it alone; the play session cannot send.
+
+```ts
+const { address, used } = await account.checkAddress(me, friend);
+await account.send(me, { token: TOKEN, amount: 5n * STAKE }, address, !used);
+await account.send(me, { collection: RELIC, tokenId: 9n }, address, !used);
+```
+
+`used: false` means nothing was ever used at that address: warn the player, since a typo cannot be undone, and pass the last argument as `true` only after they chose to go on. Both calls throw `not_address`, `cut_address` (no wallet there and fewer than 64 digits pasted), `not_wallet` (zero, a token, a contract) or `own_wallet`, and `send` throws `not_held` (more than the balance, or a relic gone), before any prompt. Show and copy every wallet address with `fullAddress(address)`: it gives all 64 digits, in the mixed case that lets `checkAddress` catch a typo.
+
+The signed send is kept on the device until the chain settles it, so a lost answer never pays twice. `send` returns only once the wallet's own `TransactionExecuted` event carries the hash the passkey signed. `unsent`: not confirmed yet; `reason` is the service's own code when it refused, `limit` for the day's limit. `openSends(me)` reads the ones still open from the device: show each (`sendingOf(open.call)`) and call `checkSend(me, open)`, which checks and posts that same signed send, never signs, and ends like `send`. `send` refuses with `unsent` while one is open. `expired`: its deadline passed on chain without that event; nothing left the wallet.
 
 ## 6. Bring relics from the Controller
 
-For a player whose new account is not linked yet (`/v1/migration?new=` answers `null`): connect the old Controller account, ask `migrationCalls` with an empty signature what it would send, and stop if that is only the link (nothing held). Otherwise sign `linkTypedData` once with the old account (show `consentText` first), then send each batch with `act` ("link" for the first batch, "migrate" for relic batches) until `migrationCalls` answers `[]`. Running it again resumes. The event reads start at the first block `SEPOLIA` names.
+For a player whose new account is not linked yet (`/v1/migration?new=` answers `null`): connect the old Controller account, ask `migrationCalls` with an empty signature what it would send, and stop if that is only the link (nothing held). Otherwise show `consentText` and let the old account sign the link once with `signLink`: it throws `wrong_wallet` for a recovered wallet whose guardian was ever dropped on chain, since someone else may have held it (read once, from `guardianFromBlock` of the deployment; a failed read throws), `outdated` before play is unlocked on this device, and `recovering` while the wallet is being recovered. Then send each batch with `act` ("link" for the first batch, "migrate" for relic batches) until `migrationCalls` answers `[]`. Running it again resumes. The event reads start at the first block `SEPOLIA` names.
 
 ```ts
 const preview = await migrationCalls(provider, SEPOLIA, oldAccount.address, me.address, []);
 if (preview.flat().some((c) => entrypointOf(c) !== "link")) {
-  const signature = await oldAccount.signMessage(linkTypedData("SN_SEPOLIA", RELIC, oldAccount.address, me.address));
+  const signature = await account.signLink(me, store, oldAccount);
 ```
 
 ## 7. Sign in with a linked Controller
@@ -116,7 +141,7 @@ A player whose Controller is already linked (`RelicNFT.linked(old)` is not zero)
 
 ```ts
 const controller = { address: "0xd1d", signMessage: async (t: TypedData) => { assert.deepEqual(t, signInTypedData("SN_SEPOLIA", ORIGIN, "0xd1d", "c0ffee")); return ["0x3", "0x4"]; } };
-await account.signInWithController("SN_SEPOLIA", controller);
+await account.signInWithController(controller);
 ```
 
 ## 8. Operate a league
@@ -141,14 +166,15 @@ const blue = { leagueId: 1, participantId: 502n, name: "Ronin Sato", details: "W
 await send(league.registerParticipant(red), league.registerParticipant(blue));
 ```
 
-**2. The match.** Its terms can never be edited. Times are in seconds: `opensAt` before `closesAt`, `resolveAt` at `closesAt` or at most 30 days after it, `challengeSeconds` at most 7 days. `ammaOutcomes` makes two fighters at even odds and a Draw nobody can pick; for other odds give 2 to 8 outcomes with their own seeds (`seedAmounts` splits a total by weight). `stakeToken` is `0x0` with a stake of `VIRTUAL_UNIT`, or an allowed token (`read("/v1/tokens", {})`) with the one stake every pick takes.
+**2. The match.** Its id is your league's id and a number you choose, never used before: `matchIdOf(league, number)`. Its terms can never be edited. `ticketCap` is the most tickets a winner can get (AMMA uses 10, at most 100); with 0 the match has no prizes and a claim only pays the stake. `title` may be empty: apps then show the labels. Times are in seconds: `opensAt` before `closesAt`, `resolveAt` at `closesAt` or at most 365 days after it, `challengeSeconds` at most 7 days. `ammaOutcomes` makes two fighters at even odds; a fight that ends in a draw is then a `void` result, which refunds every pick. A league that lets players pick the draw gives it as one more outcome, with `participantId: 0n`. For other odds give 2 to 32 outcomes with their own seeds (`seedAmounts` splits a total by weight). `stakeToken` is `0x0` with a stake of `VIRTUAL_UNIT`, or a token with `allowed: true` in `read("/v1/tokens", {})` (the list also keeps tokens switched off since, so their holders can still send them) with the one stake every pick takes.
 
 ```ts
-const corner = (p: typeof red) => ({ participantId: p.participantId, label: p.name, category: p.details });
+const corner = (p: typeof red) => ({ participantId: p.participantId, label: p.name });
+const matchId = matchIdOf(1, 12);
 await send(league.createMatch({
-  matchId, leagueId: 1, seasonId: 1n, eventName: "AMMA Fight Night 12", sponsor: 0n,
+  matchId, seasonId: 1n, eventName: "AMMA Fight Night 12", title: "",
   opensAt: now, closesAt: now + DAY, resolveAt: now + DAY, challengeSeconds: 3600,
-  outcomes: ammaOutcomes(corner(red), corner(blue)), stakeToken: "0x0", stakeAmount: VIRTUAL_UNIT,
+  outcomes: ammaOutcomes(corner(red), corner(blue)), stakeToken: "0x0", stakeAmount: VIRTUAL_UNIT, ticketCap: 10,
 }));
 ```
 
@@ -181,19 +207,17 @@ await send(league.finalizeResult(matchId));
 const match = await getMatch();
 ```
 
-**6. The relics.** Pin the artwork first, then the metadata JSON that links it; `tokenUri` is the pinned metadata's link. **A definition can never be edited**: a wrong link stays wrong. It takes an account with the RelicNFT curator role. The definition's id is computed from its season, fight, fighters, index and rarity, never given. One definition per rarity, 0 to 6, at most 20 per call.
+**6. The relics,** for AMMA. Pin the artwork first, then the metadata JSON that links it; `tokenUri` is the pinned metadata's link. **A definition can never be edited**: a wrong link stays wrong. It takes an account with the RelicNFT curator role. The definition's id is computed from its season, fight, fighters, index and rarity, never given. At least one definition per rarity that will have winners; `rarity` is the stored number, the first of `stored` in `RARITIES`. At most 20 per call.
 
 ```ts
 const relic = (rarity: number, tokenUri: string): RelicDefinition => ({
-  seasonId: 1n, fightId: matchId, fighterId: red.participantId, opponentId: blue.participantId, relicIndex: Math.min(rarity + 1, 6), rarity,
+  seasonId: 1n, fightId: BigInt(matchId), fighterId: red.participantId, opponentId: blue.participantId, relicIndex: Math.min(rarity + 1, 6), rarity,
   eventName: "AMMA Fight Night 12", tokenUri, firstEdition: 1, maxEditions: 10_000, sponsor: "", fightTimestamp: now + DAY,
   mediaUri: "", mediaType: 1, category: 0, moveType: "front_kick", moveName: "Front Kick", relicType: "knockout", style: "Muay Thai", weightClass: "Welterweight",
   intent: 0, effectVector: 0, targetZone: 0, power: 8, speed: 7, control: 5, risk: 4, complexity: 3, versatility: 6,
   comboFlags: 0, tags: 0n, linkableToTags: 0n, requiresTagsBefore: 0n,
 });
-const pinned = Array.from({ length: 7 }, (_, rarity) => `ipfs://pinned-metadata/${rarity}.json`);
-const deck = pinned.map((tokenUri, rarity) => relic(rarity, tokenUri));
-await send(relicCalls(RELIC).registerDefinitions(deck));
+const deck = [0, 3, 5, 6].map((rarity) => relic(rarity, `ipfs://pinned-metadata/${rarity}.json`));
 ```
 
 | Field | Values |
@@ -207,17 +231,22 @@ await send(relicCalls(RELIC).registerDefinitions(deck));
 | `sponsor`, `mediaUri`, `moveType`, `moveName`, `relicType`, `style`, `weightClass` | at most 31 ASCII characters, or empty |
 | `eventName`, `tokenUri` | at most 256 and 1,024 bytes |
 
-**7. Open the pool** of a final match that has winners, with its seven definition ids in order of rarity. Each rarity's `maxEditions` must cover what the pool takes of it, at most one relic per winner in all.
+**7. The reveal** of a final match that has winners: one transaction that registers the relics, approves the tokens and NFTs given as prizes, and opens the pool with exactly one prize per winner, in at most 50 lines. Nothing opens a pool but this, and its prizes can never change. `ammaPrizes` is AMMA's mix; another league gives its own list, such as `{ kind: "tokens", contract, value: 5n * 10n ** 18n, count: winners }`. The sender pays the tokens and NFTs. A token must be allowed on the League, an NFT contract allowed for your league.
 
 ```ts
-if (match?.status.kind === "finalized" && match.status.winnerCount > 0) await send(league.openPool(matchId, deck.map(relicDefinitionId)));
+if (match?.status.kind === "finalized" && match.status.winnerCount > 0) {
+  const winners = match.status.winnerCount, artworks = deck.map((d) => ({ rarity: d.rarity, definitionId: relicDefinitionId(d) }));
+  await send(...reveal(SEPOLIA, { match: matchId, winners, prizes: ammaPrizes(RELIC, winners, artworks), register: [registerDefinitions(RELIC, deck)] }));
+}
 ```
+
+The league's admin changes its name and look with `setLeague(leagueId, name, leagueDetails({ color, match, prize }))`; apps read them with `leagueLook(details)`.
 
 After the result, `withdrawSponsor(matchId)` pays the funder of a token match what the winners do not take, once.
 
 ## 9. Decode what the chain answers
 
-`parseMatch`, `parsePick` and `parseParticipant` decode the felts of `get_match`, `pick_of` and `participant` (`null` when there is none); `parseParticipantSet` decodes a `ParticipantSet` event. `quote(stake, numerator, denominator, stake)` gives the locked amount and `ticketRoll(locked, random, stake)` the tickets: the match's stake is the unit of both. A won claim settles as `{ kind: "won", amount, tickets }` (amount 0 when virtual), a void one as `{ kind: "refunded", amount }`.
+`parseMatch`, `parsePick` and `parseParticipant` decode the felts of `get_match`, `pick_of` and `participant` (`null` when there is none); `parseParticipantSet` decodes a `ParticipantSet` event. `quote(stake, numerator, denominator)` gives the locked amount. `ticketsFor(locked, match)` gives its tickets and the chance of one more, and `ticketRoll(locked, random, match)` the tickets after the roll: both read the match's `stakeAmount`, the unit of a ticket, and its `ticketCap`, 0 for a match without prizes. A won claim settles as `{ kind: "won", amount, tickets }` (amount 0 when virtual), a void one as `{ kind: "refunded", amount }`.
 
 ## Not proven on mobile
 

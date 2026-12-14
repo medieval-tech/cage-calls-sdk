@@ -1,35 +1,15 @@
 import { hash, shortString } from "starknet";
-const address = (value) => `0x${BigInt(value).toString(16)}`;
+import { Felts, hex } from "./league.js";
+export const PRIZE_KINDS = ["tokens", "nft", "mint"];
+export const lineOf = (prizes, entry) => { let end = 0; return prizes.findIndex((p) => entry <= (end += p.count)); };
 function drawIndex(blockHash, pool, action, player, size) {
     if (size <= 0)
         throw new Error("Empty deck");
-    const seed = hash.computePoseidonHashOnElements([
-        shortString.encodeShortString("CAGECALLS_GACHA"),
-        blockHash,
-        pool,
-        action,
-        player,
-    ]);
-    return Number(BigInt(seed) % BigInt(size));
+    return Number(BigInt(hash.computePoseidonHashOnElements([shortString.encodeShortString("CAGECALLS_GACHA"), blockHash, pool, action, player])) % BigInt(size));
 }
 /** Owned mutable accumulator; retain it between canonical event batches. */
 export function createReplay(pool) {
-    return {
-        pool,
-        created: false,
-        opened: false,
-        counts: [],
-        minted: new Map(),
-        deck: [],
-        actions: [],
-        settlements: [],
-        players: new Map(),
-        results: new Map(),
-        cursor: 0n,
-        queued: 0n,
-        settled: 0n,
-        waitingForBlock: null,
-    };
+    return { pool, created: false, winners: 0, prizes: [], deck: [], actions: [], settlements: [], players: new Map(), results: new Map(), cursor: 0n, queued: 0n, settled: 0n, waitingForBlock: null };
 }
 /**
  * Mutates and returns state. Supply only new, canonical, deduplicated events.
@@ -38,10 +18,10 @@ export function createReplay(pool) {
  */
 export function applyEvents(state, events, blockHashes) {
     const player = (key) => {
-        key = address(key);
+        key = hex(key);
         let p = state.players.get(key);
         if (!p) {
-            p = { tickets: 0, escrow: null, kept: null };
+            p = { tickets: 0, escrow: null, kept: null, delivered: false, tokenId: null };
             state.players.set(key, p);
         }
         return p;
@@ -52,39 +32,24 @@ export function applyEvents(state, events, blockHashes) {
         if (event.type === "PoolCreated") {
             if (state.created)
                 throw new Error("Duplicate PoolCreated event");
-            const { winners, counts } = event;
-            if (counts.length !== 7 ||
-                counts.some((c) => !Number.isSafeInteger(c) || c < 0) ||
-                counts.reduce((a, b) => a + b, 0) !== winners)
-                throw new Error("Invalid deck counts");
-            state.counts = [...counts];
+            state.winners = event.winners;
             state.created = true;
             continue;
         }
         if (!state.created)
             throw new Error("Expected PoolCreated before pool events");
         if (event.type === "PoolOpened") {
-            if (state.opened)
+            if (state.prizes.length)
                 throw new Error("Duplicate PoolOpened event");
-            if (event.definitions.length !== 7 ||
-                event.definitions.some((id) => id <= 0n))
-                throw new Error("Invalid definitions");
-            state.counts.forEach((count, rarity) => {
-                for (let i = 0; i < count; i++)
-                    state.deck.push({
-                        id: state.deck.length + 1,
-                        rarity,
-                        definitionId: event.definitions[rarity],
-                        tokenId: null,
-                    });
-            });
-            state.opened = true;
-            continue;
+            if (event.prizes.reduce((n, p) => n + p.count, 0) !== state.winners)
+                throw new Error("Not one prize per winner");
+            state.prizes = event.prizes;
+            state.deck = Array.from({ length: state.winners }, (_, i) => i + 1);
         }
         if (event.type === "TicketsCredited")
             player(event.player).tickets = event.balance;
         if (event.type === "ActionQueued") {
-            if (!state.opened)
+            if (!state.prizes.length)
                 throw new Error("Pool not open");
             if (event.id !== state.queued + 1n)
                 throw new Error("Action gap or duplicate");
@@ -98,6 +63,17 @@ export function applyEvents(state, events, blockHashes) {
             if (event.id > state.queued)
                 throw new Error("Settlement without action");
             state.settlements.push(event);
+        }
+        if (event.type === "PrizeDelivered") {
+            const p = player(event.player), prize = state.prizes[lineOf(state.prizes, event.entry)];
+            if (!state.settlements.some((s) => s.kept && s.entry === event.entry && BigInt(s.player) === BigInt(event.player)))
+                throw new Error("Delivery to another player than the winner");
+            if (p.delivered)
+                throw new Error("Duplicate delivery");
+            if (prize.kind === "mint" ? event.tokenId <= 0n : event.tokenId !== (prize.kind === "nft" ? prize.value : 0n))
+                throw new Error("Delivery of another token");
+            p.delivered = true;
+            p.tokenId = prize.kind === "tokens" ? null : event.tokenId;
         }
     }
     const { deck } = state;
@@ -135,27 +111,20 @@ export function applyEvents(state, events, blockHashes) {
         state.settled < state.cursor) {
         const settled = state.settlements[Number(state.settled)];
         const action = state.actions[Number(state.settled)];
-        const result = state.results.get(settled.id);
-        if (result.id !== settled.entry ||
-            result.rarity !== settled.rarity ||
-            result.definitionId !== settled.definitionId ||
-            address(settled.player) !== address(action.player) ||
+        if (state.results.get(settled.id) !== settled.entry ||
+            BigInt(settled.player) !== BigInt(action.player) ||
             settled.kept !== (action.kind === "keep" || action.autoKeep))
             throw new Error("Settlement differs from replay");
-        if (settled.kept) {
-            if (settled.tokenId <= 0n ||
-                state.minted.has(settled.tokenId) ||
-                result.tokenId !== null)
-                throw new Error("Duplicate or invalid mint token id");
-            state.minted.set(settled.tokenId, settled.entry);
-            result.tokenId = settled.tokenId;
-        }
-        else if (settled.tokenId !== 0n)
-            throw new Error("Unkept entry has token id");
         state.settled = settled.id;
     }
     return state;
 }
+export const remainingOf = ({ prizes, deck }) => {
+    const left = prizes.map(() => 0);
+    for (const entry of deck)
+        left[lineOf(prizes, entry)]++;
+    return left;
+};
 /** Full replay uses the same transition as incremental updates. */
 export function replay(events, blockHashes, poolId) {
     const state = applyEvents(createReplay(poolId), events, blockHashes);
@@ -164,78 +133,22 @@ export function replay(events, blockHashes, poolId) {
     return state;
 }
 export const SETTLE_BLOCKS = 10;
-export const names = [
-    "PoolCreated",
-    "PoolOpened",
-    "TicketsCredited",
-    "ActionQueued",
-    "ActionSettled",
-];
+const decoders = {
+    PoolCreated: (d) => ({ winners: d.int() }),
+    PoolOpened: (d) => ({ prizes: d.list(() => ({ kind: PRIZE_KINDS[d.int()], contract: hex(d.next()), value: d.u256(), count: d.int() })) }),
+    TicketsCredited: (d, player) => ({ player, balance: d.int() }),
+    ActionQueued: (d, id) => ({ id: BigInt(id), player: hex(d.next()), kind: d.int() ? "keep" : "strike", block: d.int(), autoKeep: d.bool(), tickets: d.int() }),
+    ActionSettled: (d, id) => ({ id: BigInt(id), player: hex(d.next()), entry: d.int(), kept: d.bool() }),
+    PrizeDelivered: (d, player) => ({ player, entry: d.int(), tokenId: d.u256() }),
+};
+export const names = Object.keys(decoders);
 const selectors = new Map(names.map((name) => [BigInt(hash.getSelectorFromName(name)), name]));
 export function decodeEvent(event, gacha) {
-    if (BigInt(event.from_address) !== BigInt(gacha))
+    const type = selectors.get(BigInt(event.keys[0]));
+    if (BigInt(event.from_address) !== BigInt(gacha) || !type)
         return null;
-    const name = selectors.get(BigInt(event.keys[0]));
-    const pool = BigInt(event.keys[1]);
-    const d = event.data.map(BigInt);
-    switch (name) {
-        case "PoolCreated":
-            return {
-                type: name,
-                pool,
-                winners: Number(d[0]),
-                counts: d.slice(2, 2 + Number(d[1])).map(Number),
-            };
-        case "PoolOpened":
-            if (d[1] !== 7n || d.length !== 16)
-                throw new Error("Invalid PoolOpened encoding");
-            return {
-                type: name,
-                pool,
-                collection: address(event.data[0]),
-                definitions: Array.from({ length: 7 }, (_, i) => d[2 + 2 * i] + (d[3 + 2 * i] << 128n)),
-            };
-        case "TicketsCredited":
-            return {
-                type: name,
-                pool,
-                player: address(event.keys[2]),
-                balance: Number(d[0]),
-            };
-        case "ActionQueued":
-            return {
-                type: name,
-                pool,
-                id: BigInt(event.keys[2]),
-                player: address(event.data[0]),
-                kind: d[1] === 0n ? "strike" : "keep",
-                block: Number(d[2]),
-                autoKeep: d[3] === 1n,
-                tickets: Number(d[4]),
-            };
-        case "ActionSettled":
-            if (d.length !== 8)
-                throw new Error("Invalid ActionSettled encoding");
-            return {
-                type: name,
-                pool,
-                id: BigInt(event.keys[2]),
-                player: address(event.data[0]),
-                entry: Number(d[1]),
-                rarity: Number(d[2]),
-                kept: d[3] === 1n,
-                definitionId: d[4] + (d[5] << 128n),
-                tokenId: d[6] + (d[7] << 128n),
-            };
-        default:
-            return null;
-    }
+    const data = new Felts(event.data), decoded = { type, pool: BigInt(event.keys[1]), ...decoders[type](data, hex(event.keys[2] ?? 0)) };
+    data.done();
+    return decoded;
 }
-/** A pre-confirmed receipt can have a block number without a usable block hash. */
-export function sealedReceiptHash(receipt) {
-    return receipt.block_number !== undefined &&
-        receipt.block_hash &&
-        receipt.finality_status !== "PRE_CONFIRMED"
-        ? receipt.block_hash
-        : null;
-}
+export const sealedHash = (x) => (x?.block_hash && (x.finality_status ?? x.status) !== "PRE_CONFIRMED" ? x.block_hash : null);

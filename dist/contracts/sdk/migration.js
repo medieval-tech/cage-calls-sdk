@@ -1,10 +1,15 @@
 import { hash } from "starknet";
-import { MAX_CALLS, entrypointOf, leagueCalls, relicCalls } from "./calls.js";
-import { hex } from "./league.js";
-const pair = (n) => [hex(BigInt(n) & ((1n << 128n) - 1n)), hex(BigInt(n) >> 128n)];
-const u256 = (felts, i) => BigInt(felts[i]) + (BigInt(felts[i + 1]) << 128n);
+import { MAX_CALLS, call, entrypointOf, leagueCalls } from "./calls.js";
+import { hex, limbs, u256 } from "./league.js";
+const pair = (n) => limbs(BigInt(n)).map(hex);
+export const moveMethods = (d) => ["link", "migrate_relics"].map((method) => [d.relic, method]);
+export const moveCalls = (relic) => ({
+    link: (old, destination, signature) => call(relic, "link", [old, destination, signature.length, ...signature]),
+    migrateRelics: (old, tokenIds) => call(relic, "migrate_relics", [old, tokenIds.length, ...tokenIds.flatMap((t) => limbs(BigInt(t)))]),
+});
+export const moved = (m) => m?.relicsMoved.length ?? 0;
 export const consentText = "Permanently send all current and future relics owned by this account to the destination below. This link cannot be changed.";
-export const linkTypedData = (chainId, relic, old, destination) => ({
+export const linkTypedData = ({ chainId, relic }, old, destination) => ({
     types: {
         StarknetDomain: ["name", "version", "chainId", "revision"].map((name) => ({ name, type: "shortstring" })),
         RelicMigration: [{ name: "Authorization", type: "string" }, ...["Old account", "Destination", "Relic contract"].map((name) => ({ name, type: "ContractAddress" }))],
@@ -19,19 +24,19 @@ export const signInTypedData = (chainId, site, controller, challenge) => ({
     domain: { name: "CageCalls Sign In", version: "1", chainId, revision: "1" },
     message: { Site: site, Controller: controller, Challenge: challenge },
 });
-export const controllerMessages = (chainId) => [linkTypedData(chainId, "0x0", "0x0", "0x0"), signInTypedData(chainId, "", "0x0", "")].map(({ message: _, ...policy }) => policy);
+export const controllerMessages = (chainId) => [linkTypedData({ chainId, relic: "0x0" }, "0x0", "0x0"), signInTypedData(chainId, "", "0x0", "")].map(({ message: _, ...policy }) => policy);
 export function moverCalls(relic, old, held, escrowed, batch = 100) {
     const tokens = [...held, ...escrowed], calls = [];
     for (let i = 0; i < tokens.length; i += batch)
-        calls.push(relicCalls(relic).migrateRelics(old, tokens.slice(i, i + batch)));
+        calls.push(moveCalls(relic).migrateRelics(old, tokens.slice(i, i + batch)));
     return calls;
 }
-async function eventKeys(chain, address, keys, from) {
+export async function eventKeys(chain, address, keys, from, to = "latest") {
     if (!Number.isSafeInteger(from) || from <= 0)
         throw new Error(`event read on ${address} needs the contract's first block from the deployment file`);
     const found = [];
     for (let token, first = true; first || token; first = false) {
-        const page = await chain.getEvents({ address, keys, from_block: { block_number: from }, to_block: "latest", chunk_size: 1000, continuation_token: token });
+        const page = await chain.getEvents({ address, keys, from_block: { block_number: from }, to_block: to, chunk_size: 1000, continuation_token: token });
         found.push(...page.events.map((e) => e.keys));
         token = page.continuation_token;
     }
@@ -74,6 +79,6 @@ export async function waiting(chain, league, batches) {
     return { relics: of("migrate_relics").reduce((n, c) => n + Number(BigInt(c.calldata[1])), 0), tickets: credits.reduce((n, r) => n + Number(BigInt(r[0])), 0) };
 }
 export function buttonBatches(p) {
-    const first = [...(p.linked ? [] : [relicCalls(p.relic).link(p.old, p.destination, p.signature)]), ...p.redeem.map((f) => leagueCalls(p.league).redeemSnapshot(f, p.old))];
+    const first = [...(p.linked ? [] : [moveCalls(p.relic).link(p.old, p.destination, p.signature)]), ...p.redeem.map((f) => leagueCalls(p.league).redeemSnapshot(f, p.old))];
     return [...Array.from({ length: Math.ceil(first.length / MAX_CALLS) }, (_, i) => first.slice(i * MAX_CALLS, (i + 1) * MAX_CALLS)), ...moverCalls(p.relic, p.old, p.held, p.escrowed, p.batch).map((call) => [call])];
 }

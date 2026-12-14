@@ -1,4 +1,24 @@
-export declare const limbs: (value: bigint) => bigint[];
+import { type Call, type Outcome } from "./calls.ts";
+import type { Prize } from "./replay.ts";
+export declare const AMMA_LEAGUE = 1;
+export declare const leagueOf: (match: string | bigint) => number;
+export declare const RARITIES: readonly {
+    name: string;
+    stored: readonly number[];
+    cards: number;
+    share: number;
+}[];
+export declare const rarityName: (stored: number) => string;
+export declare function ammaMix(winners: number): number[];
+export type Artwork = {
+    rarity: number;
+    definitionId: bigint;
+};
+export declare function ammaPrizes(relic: string, winners: number, artworks: readonly Artwork[]): Prize[];
+export declare const ammaOutcomes: (a: {
+    participantId: bigint;
+    label: string;
+}, b: typeof a) => Outcome[];
 export declare function registeredDefinitionId(legacy: bigint, rarity: number): bigint;
 export declare const METADATA: {
     readonly seasonId: "u256";
@@ -47,4 +67,5 @@ export type RelicDefinition = RelicMetadata & {
 };
 export type RelicDefinitionKey = Pick<RelicMetadata, "seasonId" | "fightId" | "fighterId" | "opponentId" | "relicIndex" | "rarity">;
 export declare function relicDefinitionId(key: RelicDefinitionKey): bigint;
+export declare const registerDefinitions: (relic: string, definitions: readonly RelicDefinition[]) => Call;
 export {};
