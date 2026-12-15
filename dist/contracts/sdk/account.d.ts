@@ -26,9 +26,7 @@ export type Passkey = {
         signature: Bytes;
     }>;
 };
-export type Tab = {
-    open(url: string): Promise<string | null>;
-};
+export type Open = (url: string) => Promise<string | null>;
 export type KeyValue = {
     get(key: string): Promise<string | null>;
     set(key: string, value: string): Promise<void>;
@@ -52,10 +50,15 @@ export type AccountConfig = {
     origin: string;
     rpId: string;
     chain: Chain;
-    passkey: Passkey | Tab;
     storage: KeyValue;
     fetch?: typeof fetch;
-};
+} & ({
+    passkey: Passkey;
+    open?: Open;
+} | {
+    passkey: "tab";
+    open: Open;
+});
 declare const ESCAPE_STATUSES: readonly ["none", "waiting", "ready", "expired"];
 export type Escape = {
     status: (typeof ESCAPE_STATUSES)[number];
@@ -161,7 +164,7 @@ export declare function accountClient(c: AccountConfig): {
     signInWithController(controller: Controller): Promise<void>;
     providers: () => Promise<string[]>;
     socialSignInUrl: (provider: string, back: string) => Promise<string>;
-    wallet(): Promise<{
+    wallet: () => Promise<{
         signedIn: boolean;
         me: Me | null;
     }>;
@@ -192,6 +195,8 @@ export declare function accountClient(c: AccountConfig): {
     send: (me: Me, what: Sending, to: string, anyway?: boolean) => Promise<void>;
     checkSend: (me: Me, p: UnconfirmedSend) => Promise<void>;
     openAsk(code: string, signs: string | null): Promise<Opened>;
+    move: () => Promise<void>;
+    signInToMove(code: string, o: Opened): Promise<string>;
     answerAsk(code: string, o: Opened): Promise<string>;
     beginRecovery(): Promise<void>;
     recovery: (address: string) => Promise<Escape>;

@@ -159,7 +159,10 @@ export type Api = {
     };
     "/v1/tokens": {
         query: {};
-        response: AllowedToken[];
+        response: (AllowedToken & {
+            kind: "token" | "nft";
+            name: string | null;
+        })[];
     };
     "/v1/matches": {
         query: {

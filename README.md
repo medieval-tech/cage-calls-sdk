@@ -43,7 +43,7 @@ The SDK never has a key sign what the service alone says: it works out every tra
 
 `passkey.create({ challenge, rpId })` returns `{ attestationObject, clientDataJSON }` and `passkey.get({ challenge, rpId })` returns `{ credentialId, authenticatorData, clientDataJSON, signature }`, all as bytes, from a resident ES256 credential with user verification. `origin` and `rpId` are the CageCalls web address the passkey is bound to. When `passkey.get` also receives `credentialId`, offer only that passkey.
 
-Android gives an app its own origin, which the wallet refuses, so there the passkey step is done on the CageCalls site in a browser tab. Pass `passkey: { open }` instead: `open(url)` opens `url` in a tab of a browser you name (a Custom Tab with that browser's package, so that no other app is offered the link) and resolves with the whole address the player came back on, or `null` when they came back without one. The app registers that address' scheme: `com.cagecallsmobile.amma://` on Sepolia, `xyz.medievaltech.amma://` on mainnet. Every other call in this guide stays the same. `createPasskey`, `openSession`, `revokeSession`, `send`, `beginRecovery` and `cancelRecovery` each open one tab and need a signed-in player; playing opens none. A step that did not come back throws `not_back`: nothing was sent, ask again. `openAsk` and `answerAsk` are the site's half of that tab, not for an app.
+Android gives an app its own origin, which the wallet refuses, so there the passkey step is done on the CageCalls site in a browser tab. Pass `passkey: "tab"` and `open` instead: `open(url)` opens `url` in a tab of a browser you name (a Custom Tab with that browser's package, so that no other app is offered the link) and resolves with the whole address the player came back on, or `null` when they came back without one. The app registers that address' scheme: `com.cagecallsmobile.amma://` on Sepolia, `xyz.medievaltech.amma://` on mainnet. Every other call in this guide stays the same. `createPasskey`, `openSession`, `revokeSession`, `send`, `beginRecovery` and `cancelRecovery` each open one tab and need a signed-in player; playing opens none. A step that did not come back throws `not_back`: nothing was sent, ask again. On iOS keep the native passkey and give `open` too: the Controller's move always runs in the tab (section 6). `openAsk` and `answerAsk` are the site's half of that tab, not for an app.
 
 A native app keeps every cookie the service sets, with its end, through a restart of the app, and sends them back with no `Origin` header; never set one. One is the session's; another ties an emailed code to the app that asked for it, so a code asked for elsewhere does not sign in here. A request whose `Origin` is not the site's is refused.
 
@@ -81,7 +81,7 @@ The type `Api` lists every route with its query and its answer. A failed read th
 
 ## 5. Actions: pick, claim, strike, keep
 
-`act` stores the signed action before sending it, resends that same signed action after a lost answer, and returns `true` only once the effect of the action asked for is read back. It returns `false` when it finished an older stored action instead; call it again. `say` receives the status lines.
+`act` stores the signed action before sending it, resends that same signed action after a lost answer (when the paymaster refuses that resend as a duplicate and the nonce is still unused, it signs the same calls again at the same nonce with an earlier deadline, so only one of them can land), and returns `true` only once the effect of the action asked for is read back. It returns `false` when it finished an older stored action instead; call it again. `say` receives the status lines.
 
 A pick takes the match's one stake (`stakeAmount` from `/v1/matches`) and the locked amount the player was quoted (`QUOTED`, `quote(...)`): a pick that would lock less, because other picks moved the odds first, is refused with `odds moved`, and nothing is spent. For a match staked in a token (`stakeToken` not `0x0`) the same action first approves exactly that stake to the League; a virtual match takes `VIRTUAL_UNIT` and no approve.
 
@@ -134,6 +134,8 @@ const preview = await migrationCalls(provider, SEPOLIA, oldAccount.address, me.a
 if (preview.flat().some((c) => entrypointOf(c) !== "link")) {
   const signature = await account.signLink(me, store, oldAccount);
 ```
+
+An app cannot sign with the old Controller. Call `await account.move()` instead, with `open` given to `accountClient` whichever passkey the app uses: it opens the site's move in the tab, where one passkey prompt signs that tab in to this account with a play key that lasts an hour, the player connects the Controller, the site moves everything as above, and the tab signs out before it comes back. It resolves once the tab is back and tells nothing else: read `/v1/migration?new=` for what moved. A tab closed before the end leaves that browser signed in until it closes, and the hour's key ends by itself; it replaces any play key that browser held for this wallet, so the next play there asks the passkey again.
 
 ## 7. Sign in with a linked Controller
 

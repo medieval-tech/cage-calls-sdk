@@ -13,10 +13,15 @@ export type Ask = {
     call: Call;
     before: number;
     nonce: string;
+} | {
+    kind: "move";
 };
 export type Signing = Exclude<Ask, {
     kind: "create";
+} | {
+    kind: "move";
 }>;
+export declare const MOVE_SECONDS = 3600;
 export type Opened = {
     ask: Ask;
     challenge: string | null;
@@ -35,4 +40,5 @@ export declare function ownerCall(wallet: string, call: Call): "pause" | "cancel
     to: string;
 } | null;
 export declare const signingHash: (chainId: string, contracts: Contracts, wallet: string, ask: Signing) => string;
+export declare const moveHash: (chainId: string, wallet: string, digest: string) => string;
 export declare const digestOf: (secret: string) => string;

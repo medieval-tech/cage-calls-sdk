@@ -1,4 +1,4 @@
-export { accountClient, live, type Account, type AccountConfig, type AccountErrorCode, type AccountStore, type ActionEvent, type ActionName, type Chain, type Controller, type Escape, type KeyValue, type Me, type Passkey, type Session, type Tab } from "./account.ts";
+export { accountClient, live, type Account, type AccountConfig, type AccountErrorCode, type AccountStore, type ActionEvent, type ActionName, type Chain, type Controller, type Escape, type KeyValue, type Me, type Passkey, type Open, type Session } from "./account.ts";
 export { AMMA_LEAGUE, RARITIES, ammaMix, ammaOutcomes, ammaPrizes, leagueOf, rarityName, registerDefinitions, relicDefinitionId, type Artwork, type RelicDefinition, type RelicDefinitionKey } from "./amma.ts";
 export { MAX_CALLS, MAX_PRIZE_LINES, entrypointOf, gachaCalls, leagueCalls, nftCalls, reveal, tokenCalls, type Call, type MatchTerms, type Outcome } from "./calls.ts";
 export { CALLS_DECIMALS, FAUCET_AMOUNT, faucet } from "./faucet.ts";
