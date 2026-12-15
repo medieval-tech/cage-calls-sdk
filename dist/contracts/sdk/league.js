@@ -98,7 +98,7 @@ export function parseMatch(felts) {
     if (r.next() !== 0n)
         return null;
     const match = {
-        seasonId: r.next(), eventName: r.bytes(), title: r.bytes(), opensAt: r.int(), closesAt: r.int(), resolveAt: r.int(), challengeSeconds: r.int(),
+        seasonId: r.next(), eventName: r.bytes(), title: r.bytes(), opensAt: r.int(), closesAt: r.int(), challengeSeconds: r.int(),
         outcomes: r.list(() => ({ participantId: r.u256(), label: r.bytes(), seedAmount: r.u256() })),
         stakeToken: hex(r.next()), stakeAmount: r.u256(), ticketCap: r.int(),
         status: statusOf(r), createdAt: r.int(), outcomeCounts: r.list(() => r.int()), numerators: r.list(() => r.u256()), denominator: r.u256(), liabilities: r.list(() => r.u256()),

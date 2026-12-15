@@ -168,14 +168,14 @@ const blue = { leagueId: 1, participantId: 502n, name: "Ronin Sato", details: "W
 await send(league.registerParticipant(red), league.registerParticipant(blue));
 ```
 
-**2. The match.** Its id is your league's id and a number you choose, never used before: `matchIdOf(league, number)`. Its terms can never be edited. `ticketCap` is the most tickets a winner can get (AMMA uses 10, at most 100); with 0 the match has no prizes and a claim only pays the stake. `title` may be empty: apps then show the labels. Times are in seconds: `opensAt` before `closesAt`, `resolveAt` at `closesAt` or at most 365 days after it, `challengeSeconds` at most 7 days. `ammaOutcomes` makes two fighters at even odds; a fight that ends in a draw is then a `void` result, which refunds every pick. A league that lets players pick the draw gives it as one more outcome, with `participantId: 0n`. For other odds give 2 to 32 outcomes with their own seeds (`seedAmounts` splits a total by weight). `stakeToken` is `0x0` with a stake of `VIRTUAL_UNIT`, or a token with `allowed: true` in `read("/v1/tokens", {})` (the list also keeps tokens switched off since, so their holders can still send them) with the one stake every pick takes.
+**2. The match.** Its id is your league's id and a number you choose, never used before: `matchIdOf(league, number)`. Its terms can never be edited. `ticketCap` is the most tickets a winner can get (AMMA uses 10, at most 100); with 0 the match has no prizes and a claim only pays the stake. `title` may be empty: apps then show the labels. Times are in seconds: `opensAt` before `closesAt`, `challengeSeconds` at most 7 days. `ammaOutcomes` makes two fighters at even odds; a fight that ends in a draw is then a `void` result, which refunds every pick. A league that lets players pick the draw gives it as one more outcome, with `participantId: 0n`. For other odds give 2 to 32 outcomes with their own seeds (`seedAmounts` splits a total by weight). `stakeToken` is `0x0` with a stake of `VIRTUAL_UNIT`, or a token with `allowed: true` in `read("/v1/tokens", {})` (the list also keeps tokens switched off since, so their holders can still send them) with the one stake every pick takes.
 
 ```ts
 const corner = (p: typeof red) => ({ participantId: p.participantId, label: p.name });
 const matchId = matchIdOf(1, 12);
 await send(league.createMatch({
   matchId, seasonId: 1n, eventName: "AMMA Fight Night 12", title: "",
-  opensAt: now, closesAt: now + DAY, resolveAt: now + DAY, challengeSeconds: 3600,
+  opensAt: now, closesAt: now + DAY, challengeSeconds: 3600,
   outcomes: ammaOutcomes(corner(red), corner(blue)), stakeToken: "0x0", stakeAmount: VIRTUAL_UNIT, ticketCap: 10,
 }));
 ```
@@ -188,7 +188,7 @@ await send(league.openPicks(matchId));
 
 Picks close by themselves at `closesAt`; `closePicks(matchId)` closes them earlier. `cancelMatch(matchId, 0, "reason")` voids the match and refunds every pick, only before `closesAt`.
 
-**4. The result**, from `resolveAt` on: the revision (0 for the first proposal), then the index of the winning outcome. `proposeVoid(matchId, 0, "reason")` refunds every pick instead. A reason is at most 31 ASCII characters.
+**4. The result**, at any time (it closes picks): the revision (0 for the first proposal), then the index of the winning outcome. `proposeVoid(matchId, 0, "reason")` refunds every pick instead. A reason is at most 31 ASCII characters.
 
 ```ts
 await send(league.proposeOutcome(matchId, 0, 0));
@@ -202,7 +202,7 @@ const proposed = await getMatch();
 if (proposed?.status.kind === "pending") await send(league.proposeOutcome(matchId, proposed.status.revision, 1));
 ```
 
-**5. Make it final**, `challengeSeconds` after the last proposal (with a window of 0 the proposal is final at once). Anyone may send it. With no result 30 days after `resolveAt`, it voids the match.
+**5. Make it final**, `challengeSeconds` after the last proposal (with a window of 0 the proposal is final at once). Anyone may send it. With no result 30 days after picks closed, it voids the match.
 
 ```ts
 await send(league.finalizeResult(matchId));

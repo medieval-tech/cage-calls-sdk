@@ -12,7 +12,7 @@ export const MAX_CALLS = 8;
 export const text = (s) => CallData.compile(byteArray.byteArrayFromString(s));
 const short = (s) => (s ? shortString.encodeShortString(s) : 0);
 const participant = (p) => [p.leagueId, ...limbs(p.participantId), ...text(p.name), ...text(p.details)];
-export const matchTermsCalldata = (t) => [t.matchId, t.seasonId, ...text(t.eventName), ...text(t.title), t.opensAt, t.closesAt, t.resolveAt, t.challengeSeconds, t.outcomes.length,
+export const matchTermsCalldata = (t) => [t.matchId, t.seasonId, ...text(t.eventName), ...text(t.title), t.opensAt, t.closesAt, t.challengeSeconds, t.outcomes.length,
     ...t.outcomes.flatMap((o) => [...limbs(o.participantId), ...text(o.label), ...limbs(o.seed)]), t.stakeToken, ...limbs(t.stakeAmount), t.ticketCap];
 export const leagueCalls = (league) => ({
     registerParticipant: (p) => call(league, "register_participant", participant(p)),

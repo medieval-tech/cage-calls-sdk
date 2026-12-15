@@ -23,7 +23,6 @@ export type MatchTerms = {
     title: string;
     opensAt: number;
     closesAt: number;
-    resolveAt: number;
     challengeSeconds: number;
     outcomes: Outcome[];
     stakeToken: string;

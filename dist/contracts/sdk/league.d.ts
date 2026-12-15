@@ -45,7 +45,6 @@ export type MatchSummary = {
     title: string;
     opensAt: number;
     closesAt: number;
-    resolveAt: number;
     challengeSeconds: number;
     outcomes: {
         participantId: bigint;
