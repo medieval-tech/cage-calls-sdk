@@ -1,5 +1,5 @@
 export { accountClient, live, type Account, type AccountConfig, type AccountErrorCode, type AccountStore, type ActionEvent, type ActionName, type Chain, type Controller, type Escape, type KeyValue, type Me, type Passkey, type Open, type Session } from "./account.ts";
-export { AMMA_LEAGUE, RARITIES, ammaMix, ammaOutcomes, ammaPrizes, leagueOf, rarityName, registerDefinitions, relicDefinitionId, type Artwork, type RelicDefinition, type RelicDefinitionKey } from "./amma.ts";
+export { AMMA_LEAGUE, RARITIES, ammaMix, ammaOutcomes, ammaPrizes, leagueOf, registerDefinitions, relicDefinitionId, type Artwork, type RelicDefinition, type RelicDefinitionKey } from "./amma.ts";
 export { MAX_CALLS, MAX_PRIZE_LINES, entrypointOf, gachaCalls, leagueCalls, nftCalls, reveal, tokenCalls, type Call, type MatchTerms, type Outcome } from "./calls.ts";
 export { CALLS_DECIMALS, FAUCET_AMOUNT, faucet } from "./faucet.ts";
 export { SEPOLIA, type Deployment } from "./deployments.ts";
@@ -8,6 +8,7 @@ export type { AllowedToken, ClaimResult, LeagueView, MatchStatus, MatchSummary, 
 export { CAGECALLS_LOOK, leagueDetails, leagueLook, type LeagueLook, type Noun } from "./details.ts";
 export { consentText, controllerMessages, migrationCalls, moveCalls, signInTypedData, waiting, type MigrationChain, type MigrationDeployment } from "./migration.ts";
 export { ReadError, ingester, readClient, type ReadPath } from "./read.ts";
+export { chainReader } from "./chain.ts";
 export { fullAddress, sendingOf, shortAddress, type Sending } from "./send.ts";
 export { SETTLE_BLOCKS, lineOf, type Prize } from "./replay.ts";
 export { matchId } from "../../indexer/api.ts";

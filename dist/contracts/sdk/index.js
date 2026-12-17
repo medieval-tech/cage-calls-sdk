@@ -1,5 +1,5 @@
 export { accountClient, live } from "./account.js";
-export { AMMA_LEAGUE, RARITIES, ammaMix, ammaOutcomes, ammaPrizes, leagueOf, rarityName, registerDefinitions, relicDefinitionId } from "./amma.js";
+export { AMMA_LEAGUE, RARITIES, ammaMix, ammaOutcomes, ammaPrizes, leagueOf, registerDefinitions, relicDefinitionId } from "./amma.js";
 export { MAX_CALLS, MAX_PRIZE_LINES, entrypointOf, gachaCalls, leagueCalls, nftCalls, reveal, tokenCalls } from "./calls.js";
 export { CALLS_DECIMALS, FAUCET_AMOUNT, faucet } from "./faucet.js";
 export { SEPOLIA } from "./deployments.js";
@@ -7,6 +7,7 @@ export { VIRTUAL_UNIT, matchIdOf, parseMatch, parseParticipant, parseParticipant
 export { CAGECALLS_LOOK, leagueDetails, leagueLook } from "./details.js";
 export { consentText, controllerMessages, migrationCalls, moveCalls, signInTypedData, waiting } from "./migration.js";
 export { ReadError, ingester, readClient } from "./read.js";
+export { chainReader } from "./chain.js";
 export { fullAddress, sendingOf, shortAddress } from "./send.js";
 export { SETTLE_BLOCKS, lineOf } from "./replay.js";
 export { matchId } from "../../indexer/api.js";

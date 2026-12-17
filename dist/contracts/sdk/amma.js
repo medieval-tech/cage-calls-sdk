@@ -10,7 +10,6 @@ export const RARITIES = [
     { name: "Common", stored: [0, 1, 2], cards: 1, share: 98 },
 ];
 const rarityOf = (stored) => RARITIES.find((r) => r.stored.includes(stored)) ?? (() => { throw new Error(`no rarity ${stored}`); })();
-export const rarityName = (stored) => rarityOf(stored).name;
 export function ammaMix(winners) {
     let left = winners;
     return RARITIES.map(({ cards, share }) => {

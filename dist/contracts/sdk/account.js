@@ -1,13 +1,15 @@
 import { ec, hash, num } from "starknet";
 import { MOVE_SECONDS, digestOf, moveHash, signingHash } from "./ask.js";
 import { gachaCalls } from "./calls.js";
-import { OWNER_SECONDS, buildMessage, executionHash, executionMessage, executionOf, ownerExecution, sameCalls, walletCall } from "./execution.js";
-import { hex, limbs, u256 } from "./league.js";
-import { eventKeys, linkTypedData, moved, signInTypedData } from "./migration.js";
+import { OWNER_SECONDS, PLAY_SECONDS, executionHash, executionMessage, executionOf, outsideExecution, ownerExecution, walletCall } from "./execution.js";
+import { ODDS_MOVED, hex, limbs, parsePick, u256 } from "./league.js";
+import { eventKeys, linkTypedData, signInTypedData } from "./migration.js";
 import { SERVICE_CHALLENGE, challengeOf, walletAddress, webauthnOwnerSignature } from "./passkey.js";
+import { PRE_CONFIRMED } from "./chain.js";
 import { readClient } from "./read.js";
 import { SETTLE_BLOCKS, applyEvents, createReplay, decodeEvent, lineOf, remainingOf, sealedHash } from "./replay.js";
 import { fullAddress, parseAddress, sendCall } from "./send.js";
+import { queueOf, settlePools, withSettles } from "./settles.js";
 import { SESSION_SECONDS, keyGuid, passkeyGuid, sessionMessage, sessionOf } from "./session.js";
 const ESCAPE_STATUSES = ["none", "waiting", "ready", "expired"];
 export const escapeOf = (felts) => { const status = felts ? ESCAPE_STATUSES[Number(BigInt(felts.at(-1)))] : "none"; return { status, readyAt: status === "none" ? null : Number(BigInt(felts[0])) }; };
@@ -74,6 +76,7 @@ export function accountClient(c) {
             throw fail("not_back", ask.kind === "move" ? "the move did not come back to the app; read the Controller's link to see what moved" : "the passkey step did not come back to the app; nothing was sent");
         return ask.kind === "move" ? null : (await api("POST", "/app/take", { code, secret, once })).answer;
     };
+    const onChain = (call, block = PRE_CONFIRMED) => c.chain.callContract(call, block);
     const passkey = (wallet, ask) => (c.passkey === "tab" ? inTab(c.open, wallet, ask) : here(c.passkey, wallet, ask));
     const created = (recover) => passkey(null, { kind: "create", recover });
     const passkeyOf = (x) => ({ origin: c.origin, rpId: c.rpId, publicKeyX: BigInt(`0x${x}`) }), ownerOf = (me) => passkeyOf(me.publicKeyX);
@@ -88,7 +91,7 @@ export function accountClient(c) {
         } })();
         if (born !== BigInt(me.address))
             throw wrongWallet();
-        const guids = (entrypoint, atBirth) => c.chain.callContract({ contractAddress: me.address, entrypoint, calldata: [] }).then((r) => r.slice(1).map(BigInt).join(), (e) => { if (notOnChain(e))
+        const guids = (entrypoint, atBirth) => onChain({ contractAddress: me.address, entrypoint, calldata: [] }).then((r) => r.slice(1).map(BigInt).join(), (e) => { if (notOnChain(e))
             return String(atBirth); throw e; });
         const [owners, guardians] = await Promise.all([guids("get_owners_guids", passkeyGuid(passkeyOf(me.deployKeyX))), guids("get_guardians_guids", keyGuid(guardian))]);
         if (guardians !== String(keyGuid(guardian)))
@@ -101,25 +104,15 @@ export function accountClient(c) {
     const newSession = async (secs) => { const priv = `0x${hexOf(ec.starkCurve.utils.randomPrivateKey())}`, pub = ec.starkCurve.getStarkKey(priv); return { priv, play: { kind: "play", sessionPub: pub, expiresAt: await inSeconds(secs) } }; };
     const keepSession = (me, s, priv, play, ownerSessionSignature) => s.keep({ owner: me.publicKeyX, session: { priv, pub: play.sessionPub, expiresAt: play.expiresAt, sessionHash: sessionOf(chainId, me.address, c.deployment, play.expiresAt, play.sessionPub).hash, cacheOwnerGuid: num.toHex(passkeyGuid(ownerOf(me))), ownerSessionSignature } });
     const mined = async (txHash) => {
-        const receipt = await until("the transaction", () => c.chain.getTransactionReceipt(txHash), (r) => sealedHash(r) !== null, 120);
+        const receipt = await until("the transaction", () => c.chain.getTransactionReceipt(txHash), (r) => r?.execution_status !== undefined, 120);
         if (receipt.execution_status !== "SUCCEEDED")
-            throw fail("reverted", `the transaction reverted: ${receipt.revert_reason ?? txHash}`);
+            throw fail(String(receipt.revert_reason).includes(ODDS_MOVED) ? "odds_moved" : "reverted", `the transaction reverted: ${receipt.revert_reason ?? txHash}`);
         return receipt;
     };
-    const recovery = async (address) => escapeOf(await c.chain.callContract({ contractAddress: address, entrypoint: "get_escape_and_status", calldata: [] }).catch((e) => { if (notOnChain(e))
+    const recovery = async (address) => escapeOf(await onChain({ contractAddress: address, entrypoint: "get_escape_and_status", calldata: [] }).catch((e) => { if (notOnChain(e))
         return null; throw e; }));
-    const executionFor = (calls, typedData) => {
-        const inPools = calls.filter((x) => BigInt(x.to) === BigInt(gacha) && BigInt(x.selector) !== SETTLE), settles = inPools.map((x) => ({ ...x, selector: num.toHex(SETTLE) }));
-        try {
-            const e = executionOf(typedData, chainId);
-            return sameCalls(e.calls.filter((x) => !settles.some((y) => sameCalls([x], [y]))), calls) ? e : null;
-        }
-        catch {
-            return null;
-        }
-    };
     const inSeconds = async (secs) => Number((await latest()).timestamp) + secs;
-    const known = (address, nonce, block) => c.chain.callContract({ contractAddress: address, entrypoint: "is_valid_outside_execution_nonce", calldata: [nonce] }, block).then((r) => BigInt(r[0]) === 0n, (e) => (notOnChain(e) ? false : null));
+    const known = (address, nonce, block) => onChain({ contractAddress: address, entrypoint: "is_valid_outside_execution_nonce", calldata: [nonce] }, block).then((r) => BigInt(r[0]) === 0n, (e) => (notOnChain(e) ? false : null));
     const byOwner = async (me, call) => {
         const { block_number: from, timestamp } = await latest(), before = Number(timestamp) + OWNER_SECONDS, e = ownerExecution(call, before), hash = executionHash(chainId, me.address, e);
         return { hash, from, nonce: e.nonce, before, body: { typedData: executionMessage(chainId, e), ownerSignature: await ownerSignature(me, { kind: "call", call, before, nonce: e.nonce }) } };
@@ -127,7 +120,7 @@ export function accountClient(c) {
     const latest = async () => c.chain.getBlock(await c.chain.getBlockNumber());
     const endOf = async (address, p) => {
         const block = await latest(), over = Number(block.timestamp) > p.before;
-        if ("from" in p)
+        if ("hash" in p)
             return (await eventKeys(c.chain, address, [[EXECUTED], [p.hash]], p.from, { block_hash: block.block_hash })).length ? "ran" : over ? "never" : "open";
         return over && (await known(address, p.nonce, block.block_number)) === false ? "never" : "open";
     };
@@ -141,6 +134,8 @@ export function accountClient(c) {
             catch (e) {
                 err = e.message;
                 reason = e.error;
+                if (e.error === "session_outdated")
+                    break;
                 if (e.status === 409 && e.error === "paymaster" && again && (await known(address, p.nonce)) === false) {
                     p = await again();
                     continue;
@@ -171,7 +166,7 @@ export function accountClient(c) {
         const { address, whole } = addressIn(text);
         if (address === num.toHex(BigInt(me.address)))
             throw fail("own_wallet", "this is your own wallet");
-        const says = BigInt(address) === 0n ? "other" : await c.chain.callContract({ contractAddress: address, entrypoint: "supports_interface", calldata: [SRC6] }).then((r) => (BigInt(r[0]) === 1n ? "wallet" : "other"), (e) => { if (notOnChain(e))
+        const says = BigInt(address) === 0n ? "other" : await onChain({ contractAddress: address, entrypoint: "supports_interface", calldata: [SRC6] }).then((r) => (BigInt(r[0]) === 1n ? "wallet" : "other"), (e) => { if (notOnChain(e))
             return "unused"; if (/entry ?point/i.test(e.message))
             return "other"; throw e; });
         if (says === "other")
@@ -249,38 +244,52 @@ export function accountClient(c) {
             throw fail("outdated", "unlock play first; nothing was signed", name);
         const terms = { expiresAt: session.expiresAt, sessionPub: session.pub, cacheOwnerGuid: session.cacheOwnerGuid, ownerSessionSignature: session.ownerSessionSignature };
         const signed = (h) => { const sig = ec.starkCurve.sign(h, session.priv); return { ...terms, sig: { r: num.toHex(sig.r), s: num.toHex(sig.s) } }; };
-        const built = await api("POST", "/build", { calls, session: signed(buildMessage(session.sessionHash)) }).catch(async (e) => {
-            if (e.error !== "session_outdated")
-                throw e;
-            await s.keep({ session: undefined });
-            throw fail("outdated", e.message, name);
-        });
-        if (again)
-            Object.assign(built.typedData.message, { Nonce: again.nonce, "Execute Before": num.toHex(Math.min(Number(built.typedData.message["Execute Before"]), Number(executionOf(again.body.typedData, chainId).executeBefore) - 1)) });
-        const e = executionFor(calls, built.typedData);
-        if (!e)
-            throw fail("swapped", `the service built something other than the ${name} asked for; nothing was signed`, name);
-        return { nonce: e.nonce, before: Number(e.executeBefore), body: { typedData: built.typedData, session: signed(sessionMessage(executionHash(chainId, me.address, e), session.sessionHash, BigInt(session.cacheOwnerGuid))) } };
+        const [pool] = settlePools(calls, gacha), [block, line] = await Promise.all([latest(), pool ? queueOf((entrypoint, ...calldata) => ask(gacha, entrypoint, ...calldata), pool) : null]);
+        const e = outsideExecution(pool && line ? withSettles(calls, gacha, pool, { block: Number(block.block_number), ...line }) : calls, Math.min(Number(block.timestamp) + PLAY_SECONDS, again ? again.before - 1 : Infinity), again?.nonce);
+        return { nonce: e.nonce, before: Number(e.executeBefore), body: { typedData: executionMessage(chainId, e), session: signed(sessionMessage(executionHash(chainId, me.address, e), session.sessionHash, BigInt(session.cacheOwnerGuid))) } };
     }
-    async function relay(me, s, name, match, calls, baseline) {
-        if (!s.get().pending) {
-            const base = await baseline();
-            await s.keep({ pending: { name, match, baseline: base, ...(await signedPlay(me, s, name, calls)) } });
+    const ranIn = async (address, p) => {
+        if (!p.from)
+            return null;
+        const signed = executionHash(chainId, address, executionOf(p.body.typedData, chainId));
+        for (let token, first = true; first || token; first = false) {
+            const page = await c.chain.getEvents({ address, keys: [[EXECUTED], [signed]], from_block: { block_number: p.from }, to_block: PRE_CONFIRMED, chunk_size: 1000, continuation_token: token }).catch(() => null);
+            if (!page)
+                return null;
+            const tx = page.events[0]?.transaction_hash;
+            if (tx)
+                return mined(tx).catch(() => null);
+            token = page.continuation_token;
         }
+        return null;
+    };
+    async function relay(me, s, name, match, calls, sent) {
+        if (!s.get().pending) {
+            const [signed, from] = await Promise.all([signedPlay(me, s, name, calls), c.chain.getBlockNumber()]);
+            await s.keep({ pending: { name, match, from, ...signed } });
+        }
+        const signer = (p) => p.body.session?.sessionPub;
         const resign = async () => { const was = s.get().pending, calls = executionOf(was.body.typedData, chainId).calls.filter((x) => !(BigInt(x.to) === BigInt(gacha) && BigInt(x.selector) === SETTLE)), next = { ...was, ...(await signedPlay(me, s, was.name, calls, was)), before: was.before }; await s.keep({ pending: next }); return next; };
-        const { txHash, err } = await submit(me.address, s.get().pending, resign), p = s.get().pending;
+        const now = s.get().session, by = signer(s.get().pending);
+        if (now && by && by !== now.pub)
+            await resign();
+        const { txHash, err, reason } = await submit(me.address, s.get().pending, resign), p = s.get().pending;
         if (!txHash) {
             if ((await known(me.address, p.nonce)) === true)
-                return { pending: p, receipt: null };
-            const end = await endOf(me.address, p).catch(() => "open");
+                return { pending: p, receipt: await ranIn(me.address, p) };
+            const end = await endOf(me.address, p).catch(() => "open"), dead = reason === "session_outdated";
+            if (dead && signer(p) === s.get().session?.pub)
+                await s.keep({ session: undefined });
             if (end === "never")
                 await s.clearPending(p.nonce);
-            throw notDone(p.name, err, end);
+            throw dead && end !== "never" ? fail("outdated", err, p.name) : notDone(p.name, err, end);
         }
+        sent(p);
         const receipt = await mined(txHash).catch(async (e) => {
-            if (e.code === "reverted" && (await known(me.address, p.nonce)) === true)
-                return null;
-            if (e.code === "reverted")
+            const reverted = e.code === "reverted" || e.code === "odds_moved";
+            if (reverted && (await known(me.address, p.nonce)) === true)
+                return ranIn(me.address, p);
+            if (reverted)
                 await s.clearPending(p.nonce);
             throw Object.assign(e, { action: p.name });
         });
@@ -314,39 +323,26 @@ export function accountClient(c) {
         const at = (entry) => { const line = lineOf(state.prizes, entry); return { entry, line, prize: state.prizes[line] }; };
         return { tickets: p?.tickets ?? 0, remaining: remainingOf(state), escrow: p?.escrow ? at(p.escrow) : null, kept: p?.kept ? { ...at(p.kept), delivered: p.delivered, tokenId: p.tokenId } : null, count: mine.length, last, cursor: state.cursor, ahead: ahead.length, mintsAt };
     }
-    const myMigration = (player) => read("/v1/migration", { new: player });
-    const myPick = async (match, player) => (await read("/v1/picks", { match, player }))[0] ?? null;
-    const ask = (contractAddress, entrypoint, ...calldata) => c.chain.callContract({ contractAddress, entrypoint, calldata });
+    const ask = (contractAddress, entrypoint, ...calldata) => onChain({ contractAddress, entrypoint, calldata });
+    const myPick = async (match, player) => {
+        const pick = parsePick(await ask(c.deployment.league, "pick_of", hex(BigInt(match)), player));
+        return pick && JSON.parse(JSON.stringify(pick, (_, v) => (typeof v === "bigint" ? String(v) : v)));
+    };
     const balanceOf = async (token, player) => u256(await ask(token, "balance_of", player));
     const holds = async (player, what) => ("token" in what ? (await balanceOf(what.token, player)) >= what.amount : BigInt((await ask(what.collection, "owner_of", ...limbs(what.tokenId).map(num.toHex)))[0]) === BigInt(player));
     const nextFaucetAt = async (player) => Number(BigInt((await ask(c.deployment.calls, "next_faucet_at", player))[0]));
-    const effect = (what, read, ok, from) => ({
-        baseline: async (match, player) => (from ? String(from(await read(match, player))) : ""),
-        done: (match, player, baseline) => until(what, () => read(match, player), (now) => ok(now, BigInt(baseline))),
-    });
-    const action = effect("the action", poolView, (v, n) => v.count > n && v.cursor >= v.last, (v) => v.count), mine = (_m, player) => myMigration(player);
-    const effects = {
-        pick: effect("the pick", myPick, (p) => p !== null),
-        claim: effect("the claim", myPick, (p) => p !== null && p.claim.kind !== "unclaimed"),
-        settleClaim: effect("the tickets", myPick, (p) => p?.claim.kind === "settled"),
-        strike: action,
-        keep: action,
-        link: effect("the link", mine, (m) => m !== null),
-        migrate: effect("the move", mine, (m, n) => moved(m) > n, moved),
-        faucet: effect("the faucet's tokens", (_m, player) => balanceOf(c.deployment.calls, player), (b, n) => b > n, (b) => b),
-    };
+    const ACTIONS = ["pick", "claim", "settleClaim", "strike", "keep", "link", "migrate", "faucet"];
+    const isAction = (name) => ACTIONS.includes(name);
     async function act(me, s, name, match, calls, say) {
         say(`${name}: no passkey prompt`, { action: name, stage: "sending" });
-        const { pending, receipt } = await relay(me, s, name, match, calls, () => effects[name].baseline(match, me.address));
+        const sent = (p) => { if (isAction(p.name))
+            say(`${p.name} sent; waiting for the chain`, { action: p.name, stage: "confirming" }); };
+        const { pending, receipt } = await relay(me, s, name, match, calls, sent);
         if (receipt)
             remember(receipt);
-        if (!(pending.name in effects)) {
-            await s.clearPending(pending.nonce);
-            return act(me, s, name, match, calls, say);
-        }
-        say(`${pending.name} confirmed; reading the chain`, { action: pending.name, stage: "confirming" });
-        await effects[pending.name].done(pending.match, me.address, pending.baseline);
         await s.clearPending(pending.nonce);
+        if (!isAction(pending.name))
+            return act(me, s, name, match, calls, say);
         const asked = pending.name === name && pending.match === match;
         say(`${pending.name} done${asked ? "" : `; click ${name} again`}`, { action: pending.name, stage: "done", again: asked ? undefined : name });
         return asked;
@@ -412,7 +408,7 @@ export function accountClient(c) {
             return controller.signMessage(linkTypedData(c.deployment, controller.address, me.address));
         },
         async revokeSession(me, s) {
-            const { sessionHash } = s.get().session, revoked = async () => BigInt((await c.chain.callContract({ contractAddress: me.address, entrypoint: "is_session_revoked", calldata: [sessionHash] }))[0]) === 1n;
+            const { sessionHash } = s.get().session, revoked = async () => BigInt((await onChain({ contractAddress: me.address, entrypoint: "is_session_revoked", calldata: [sessionHash] }))[0]) === 1n;
             if (!(await revoked().catch(() => false)))
                 await shown("the pause", api("POST", "/execute", (await byOwner(me, walletCall(me.address, "revoke_session", [sessionHash]))).body), revoked);
             await s.keep({ session: undefined });

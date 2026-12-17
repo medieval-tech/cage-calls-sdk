@@ -7,7 +7,6 @@ export const moveCalls = (relic) => ({
     link: (old, destination, signature) => call(relic, "link", [old, destination, signature.length, ...signature]),
     migrateRelics: (old, tokenIds) => call(relic, "migrate_relics", [old, tokenIds.length, ...tokenIds.flatMap((t) => limbs(BigInt(t)))]),
 });
-export const moved = (m) => m?.relicsMoved.length ?? 0;
 export const consentText = "Permanently send all current and future relics owned by this account to the destination below. This link cannot be changed.";
 export const linkTypedData = ({ chainId, relic }, old, destination) => ({
     types: {

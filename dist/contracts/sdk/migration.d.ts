@@ -1,6 +1,6 @@
 import { type Call as Read, type TypedData } from "starknet";
-import type { Migration } from "../../indexer/api.ts";
 import { type Call } from "./calls.ts";
+import type { PRE_CONFIRMED } from "./chain.ts";
 export declare const moveMethods: (d: {
     relic: string;
 }) => [string, string][];
@@ -8,7 +8,6 @@ export declare const moveCalls: (relic: string) => {
     link: (old: string, destination: string, signature: string[]) => Call;
     migrateRelics: (old: string, tokenIds: (string | bigint)[]) => Call;
 };
-export declare const moved: (m: Migration | null) => number;
 export declare const consentText = "Permanently send all current and future relics owned by this account to the destination below. This link cannot be changed.";
 export declare const linkTypedData: ({ chainId, relic }: {
     chainId: string;
@@ -22,6 +21,7 @@ export declare const controllerMessages: (chainId: string) => {
 }[];
 type Event = {
     keys: string[];
+    transaction_hash?: string;
 };
 export type MigrationChain = {
     callContract(call: Read): Promise<string[]>;
@@ -31,7 +31,7 @@ export type MigrationChain = {
         from_block: {
             block_number: number;
         };
-        to_block: "latest" | {
+        to_block: "latest" | typeof PRE_CONFIRMED | {
             block_hash: string;
         };
         chunk_size: number;

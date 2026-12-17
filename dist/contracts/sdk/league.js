@@ -5,6 +5,7 @@ export const u256 = (felts, i = 0) => BigInt(felts[i]) + (BigInt(felts[i + 1]) <
 export const LEAGUE_SPAN = 1n << 32n;
 export const matchIdOf = (league, number) => `${BigInt(league) * LEAGUE_SPAN + BigInt(number)}`;
 export const VIRTUAL_UNIT = 10n ** 18n;
+export const ODDS_MOVED = "odds moved";
 const MAX_U256 = (1n << 256n) - 1n;
 function uint(value) {
     if (value < 0n || value > MAX_U256)

@@ -25,12 +25,13 @@ export type PickRow = {
     txHash: string;
 } & Wire<PickView>;
 export type PrizeLine = Wire<Prize> & {
-    remaining: number;
+    left: number;
     tokenUri: string | null;
 };
 export type PoolSummary = {
     matchId: MatchId;
     winners: number;
+    remaining: number;
     opened: boolean;
     prizes: PrizeLine[];
     queued: string;
@@ -66,16 +67,6 @@ export type Nft = {
     owner: Address;
     tokenUri: string | null;
 };
-export type Relic = {
-    tokenId: U256;
-    owner: Address;
-    definitionId: U256;
-    editionNumber: U256;
-    fightId: U256;
-    rarity: number;
-    eventName: string;
-    tokenUri: string;
-};
 export type Migration = {
     old: Address;
     new: Address | null;
@@ -98,22 +89,6 @@ export type Status = {
     legacyGacha?: number;
     failing?: "rpc" | "database";
 };
-export type HistoryFight = {
-    fightId: MatchId;
-    eventName: string;
-    labels: string[];
-    createdAt: number;
-    winner: number | null;
-    voided: boolean;
-};
-export type HistoryPick = {
-    id: string;
-    fightId: MatchId;
-    player: Address;
-    outcome: number;
-    amount: U256;
-    at: number;
-};
 type Reach = {
     predictions: number;
     players: number;
@@ -134,9 +109,8 @@ export type Analytics = {
     })[];
     events: (Reach & {
         leagueId: number;
-        seasonId: U256 | null;
+        seasonId: U256;
         eventName: string;
-        history: boolean;
         newPlayers: number;
         returningPlayers: number;
         allMatchesPlayers: number;
@@ -193,19 +167,6 @@ export type Api = {
         };
         response: Tickets[];
     };
-    "/v1/relics": {
-        query: {
-            owner: Address;
-            after?: U256;
-            limit?: number;
-        } | {
-            ids: U256[];
-        };
-        response: {
-            items: Relic[];
-            next: U256 | null;
-        };
-    };
     "/v1/nfts": {
         query: {
             owner: Address;
@@ -235,16 +196,6 @@ export type Api = {
             league?: number;
         };
         response: Analytics;
-    };
-    "/v1/history-fights": {
-        query: {};
-        response: HistoryFight[];
-    };
-    "/v1/history-picks": {
-        query: {
-            player: Address;
-        };
-        response: HistoryPick[];
     };
 };
 export declare const INGEST_PATH = "/v1/ingest";

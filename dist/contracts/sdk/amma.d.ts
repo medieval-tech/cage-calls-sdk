@@ -8,7 +8,6 @@ export declare const RARITIES: readonly {
     cards: number;
     share: number;
 }[];
-export declare const rarityName: (stored: number) => string;
 export declare function ammaMix(winners: number): number[];
 export type Artwork = {
     rarity: number;

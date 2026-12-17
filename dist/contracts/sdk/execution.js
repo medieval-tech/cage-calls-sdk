@@ -1,6 +1,6 @@
 import { OutsideExecutionTypesV2, ec, hash, shortString, typedData } from "starknet";
 const ANY_CALLER = "0x414e595f43414c4c4552", randomNonce = () => `0x${Array.from(ec.starkCurve.utils.randomPrivateKey(), (x) => x.toString(16).padStart(2, "0")).join("").replace(/^0+/, "")}`;
-export const OWNER_SECONDS = 300;
+export const OWNER_SECONDS = 300, PLAY_SECONDS = 120;
 export const executionMessage = (chainId, e) => ({
     types: OutsideExecutionTypesV2, primaryType: "OutsideExecution",
     domain: { name: "Account.execute_from_outside", version: "2", chainId, revision: "1" },
@@ -15,6 +15,6 @@ export function executionOf(t, chainId) {
         calls: m.Calls.map((c) => ({ to: String(c.To), selector: String(c.Selector), calldata: c.Calldata.map(String) })) };
 }
 export const sameCalls = (...sides) => { const [a, b] = sides.map((calls) => JSON.stringify(calls.map((c) => [c.to, c.selector, ...c.calldata].map((v) => String(BigInt(v)))))); return a === b; };
-export const buildMessage = (sessionHash) => hash.computePoseidonHashOnElements([shortString.encodeShortString("CAGECALLS_BUILD"), sessionHash]);
-export const ownerExecution = (call, before, nonce = randomNonce()) => ({ caller: ANY_CALLER, nonce, executeAfter: "0x1", executeBefore: `0x${before.toString(16)}`, calls: [call] });
+export const outsideExecution = (calls, before, nonce = randomNonce()) => ({ caller: ANY_CALLER, nonce, executeAfter: "0x1", executeBefore: `0x${before.toString(16)}`, calls });
+export const ownerExecution = (call, before, nonce) => outsideExecution([call], before, nonce);
 export const walletCall = (wallet, entrypoint, calldata = []) => ({ to: wallet, selector: hash.getSelectorFromName(entrypoint), calldata });

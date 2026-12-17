@@ -6,7 +6,7 @@ export type Execution = {
     executeBefore: string;
     calls: Call[];
 };
-export declare const OWNER_SECONDS = 300;
+export declare const OWNER_SECONDS = 300, PLAY_SECONDS = 120;
 export declare const executionMessage: (chainId: string, e: Execution) => {
     types: {
         StarknetDomain: {
@@ -44,6 +44,6 @@ export declare const executionMessage: (chainId: string, e: Execution) => {
 export declare const executionHash: (chainId: string, account: string, e: Execution) => string;
 export declare function executionOf(t: any, chainId: string): Execution;
 export declare const sameCalls: (...sides: [Call[], Call[]]) => boolean;
-export declare const buildMessage: (sessionHash: string) => string;
+export declare const outsideExecution: (calls: Call[], before: number, nonce?: string) => Execution;
 export declare const ownerExecution: (call: Call, before: number, nonce?: string) => Execution;
 export declare const walletCall: (wallet: string, entrypoint: "cancel_escape" | "revoke_session", calldata?: string[]) => Call;

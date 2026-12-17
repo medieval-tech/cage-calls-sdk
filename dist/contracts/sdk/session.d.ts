@@ -4,6 +4,11 @@ import { moveMethods } from "./migration.ts";
 import { type PasskeyOwner } from "./passkey.ts";
 export type Contracts = Pick<Deployment, "league" | "gacha" | "calls" | "tokens"> & Parameters<typeof moveMethods>[0];
 export declare const SESSION_SECONDS: number;
+export declare function methodTree(contracts: Contracts): {
+    methods: (readonly [bigint, bigint])[];
+    leaves: bigint[];
+    root: bigint;
+};
 export declare const inSession: (contracts: Contracts, c: Call) => boolean;
 export declare function sessionOf(chainId: string, account: string, contracts: Contracts, expiresAt: number, sessionPub: string): {
     session: {

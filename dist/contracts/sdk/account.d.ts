@@ -1,9 +1,11 @@
 import { type TypedData } from "starknet";
-import type { MatchId } from "../../indexer/api.ts";
+import type { MatchId, Wire } from "../../indexer/api.ts";
 import { type Opened } from "./ask.ts";
 import { type Call } from "./calls.ts";
 import type { Deployment } from "./deployments.ts";
+import { type PickView } from "./league.ts";
 import { type MigrationChain } from "./migration.ts";
+import { PRE_CONFIRMED } from "./chain.ts";
 import { type Sending } from "./send.ts";
 import { type Contracts } from "./session.ts";
 export type Bytes = Uint8Array;
@@ -38,7 +40,7 @@ export type Chain = Pick<MigrationChain, "getEvents"> & {
         contractAddress: string;
         entrypoint: string;
         calldata: string[];
-    }, block?: number): Promise<string[]>;
+    }, block?: number | typeof PRE_CONFIRMED): Promise<string[]>;
     getTransactionReceipt(txHash: string): Promise<any>;
     getBlock(block: number): Promise<any>;
     getBlockNumber(): Promise<number>;
@@ -91,7 +93,7 @@ export type Pending = {
     before: number;
     body: unknown;
     match: MatchId;
-    baseline: string;
+    from?: number;
 };
 export type UnconfirmedSend = {
     call: Call;
@@ -106,7 +108,7 @@ export type Saved = {
     pending?: Pending;
     owner?: string;
 };
-export type AccountErrorCode = "storage" | "expired" | "unsent" | "reverted" | "timeout" | "outdated" | "swapped" | "not_address" | "not_wallet" | "own_wallet" | "unused_address" | "cut_address" | "not_held" | "wrong_wallet" | "other_passkey" | "recovering" | "not_back";
+export type AccountErrorCode = "storage" | "expired" | "unsent" | "reverted" | "odds_moved" | "timeout" | "outdated" | "swapped" | "not_address" | "not_wallet" | "own_wallet" | "unused_address" | "cut_address" | "not_held" | "wrong_wallet" | "other_passkey" | "recovering" | "not_back";
 export declare function until<T>(what: string, read: () => Promise<T>, ok: (v: T) => boolean, secs?: number, rest?: (_v: T) => number): Promise<T>;
 export declare const untilBlock: (chain: Pick<Chain, "getBlockNumber">, block: number) => Promise<number>;
 export declare const live: (s?: Session) => boolean;
@@ -155,7 +157,7 @@ export declare function accountClient(c: AccountConfig): {
         ahead: number;
         mintsAt: number;
     }>;
-    myPick: (match: MatchId, player: string) => Promise<import("../../indexer/api.ts").PickRow>;
+    myPick: (match: MatchId, player: string) => Promise<Wire<PickView> | null>;
     balanceOf: (token: string, player: string) => Promise<bigint>;
     nextFaucetAt: (player: string) => Promise<number>;
     sendCode: (email: string, league?: number | null) => Promise<any>;

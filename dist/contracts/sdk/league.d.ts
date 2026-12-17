@@ -4,6 +4,7 @@ export declare const u256: (felts: string[], i?: number) => bigint;
 export declare const LEAGUE_SPAN: bigint;
 export declare const matchIdOf: (league: number, number: number) => `${bigint}`;
 export declare const VIRTUAL_UNIT: bigint;
+export declare const ODDS_MOVED = "odds moved";
 export declare const MAX_OUTCOMES = 32;
 export declare function seedAmounts(funding: bigint, weights: readonly bigint[]): bigint[];
 export declare const quote: (stake: bigint, numerator: bigint, denominator: bigint) => bigint;

@@ -18,7 +18,7 @@ Sections 1 to 7 are the player's app, section 8 the operator's. Every TypeScript
 
 ## 1. Create the client
 
-The app supplies three things the SDK cannot do itself: the passkey ceremony, a key-value store, and a Starknet provider (`RpcProvider` from starknet.js fits). On the web they are WebAuthn, `localStorage` and an `RpcProvider`; on React Native, a native passkey module and AsyncStorage.
+The app supplies three things the SDK cannot do itself: the passkey ceremony, a key-value store, and a Starknet provider: `chainReader(rpcUrl)` from the SDK, a starknet.js `RpcProvider` that reads at the pre-confirmed block an action ends on. On the web they are WebAuthn, `localStorage` and `chainReader`; on React Native, a native passkey module and AsyncStorage.
 
 ```ts
 const account = accountClient({
@@ -81,7 +81,7 @@ The type `Api` lists every route with its query and its answer. A failed read th
 
 ## 5. Actions: pick, claim, strike, keep
 
-`act` stores the signed action before sending it, resends that same signed action after a lost answer (when the paymaster refuses that resend as a duplicate and the nonce is still unused, it signs the same calls again at the same nonce with an earlier deadline, so only one of them can land), and returns `true` only once the effect of the action asked for is read back. It returns `false` when it finished an older stored action instead; call it again. `say` receives the status lines.
+`act` stores the signed action before sending it, resends that same signed action after a lost answer (when the paymaster refuses that resend as a duplicate and the nonce is still unused, it signs the same calls again at the same nonce with an earlier deadline, so only one of them can land), and returns `true` once the chain shows that the transaction of the action asked for ran, pre-confirmed included: a transaction runs all its calls or none, so nothing is read back and the read API's lag never holds an action; `poolView` already counts the player's own receipts. It returns `false` when it finished an older stored action instead; call it again. `say` receives the status lines.
 
 A pick takes the match's one stake (`stakeAmount` from `/v1/matches`) and the locked amount the player was quoted (`QUOTED`, `quote(...)`): a pick that would lock less, because other picks moved the odds first, is refused with `odds moved`, and nothing is spent. For a match staked in a token (`stakeToken` not `0x0`) the same action first approves exactly that stake to the League; a virtual match takes `VIRTUAL_UNIT` and no approve.
 
@@ -104,6 +104,7 @@ Strike, then reroll (the same call while a prize is in escrow) or keep. The priz
 
 ```ts
 await account.act(me, store, "strike", matchId, [gachaCalls(GACHA).strike(matchId)], say);
+await account.bring(me, store, matchId, (state) => {});
 const view = await account.poolView(matchId, me.address);
 if (view.escrow) await account.act(me, store, "strike", matchId, [gachaCalls(GACHA).strike(matchId)], say);
 await account.act(me, store, "keep", matchId, [gachaCalls(GACHA).keep(matchId)], say);

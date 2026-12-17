@@ -11,7 +11,7 @@ export function readClient(base, fetcher = (...a) => fetch(...a)) {
         const params = new URLSearchParams();
         for (const [key, value] of Object.entries(query))
             if (value !== undefined)
-                params.set(key, Array.isArray(value) ? value.join(",") : String(value));
+                params.set(key, String(value));
         const search = params.size ? `?${params}` : "";
         const res = await fetcher(`${base.replace(/\/$/, "")}${path}${search}`, { headers: { accept: "application/json" } });
         if (!res.ok)
