@@ -18,7 +18,7 @@ Sections 1 to 7 are the player's app, section 8 the operator's. Every TypeScript
 
 ## 1. Create the client
 
-The app supplies three things the SDK cannot do itself: the passkey ceremony, a key-value store, and a Starknet provider: `chainReader(rpcUrl)` from the SDK, a starknet.js `RpcProvider` that reads at the pre-confirmed block an action ends on. On the web they are WebAuthn, `localStorage` and `chainReader`; on React Native, a native passkey module and AsyncStorage.
+The app supplies three things the SDK cannot do itself: the passkey ceremony, a key-value store, and a Starknet provider: `chainReader(rpcUrl)` from the SDK, a starknet.js `RpcProvider` that reads at the pre-confirmed block an action ends on. On the web they are WebAuthn, `localStorage` and `chainReader`; on React Native, a native passkey module and AsyncStorage. The live feed (section 4) uses the runtime's own `WebSocket`.
 
 ```ts
 const account = accountClient({
@@ -79,33 +79,44 @@ const mine = await account.read("/v1/picks", { player: me.address });
 
 The type `Api` lists every route with its query and its answer. A failed read throws `ReadError`; it never answers an empty list.
 
+A screen does not read: it subscribes to `account.feed`, which reads each route once, then changes the answer in place from the rows the service pushes, the player's own and everyone else's. Never poll or read again after an action. `subscribe` returns the call that ends it, and the one socket is open while anything is subscribed; `get` returns the same object until something changed, so it fits React's `useSyncExternalStore`. After a lost connection or a missed message the feed reads again by itself. Call `account.feed.wake()` when the app comes back to the front.
+
+```ts
+const leave = account.feed.subscribe("/v1/picks", { player: me.address }, () => {
+  const { data, error } = account.feed.get("/v1/picks", { player: me.address });
+  show(data ?? [], error);
+});
+```
+
+`/v1/nfts` is the whole list there, and `/v1/analytics` is read again at most once a minute, when something changed.
+
 ## 5. Actions: pick, claim, strike, keep
 
-`act` stores the signed action before sending it, resends that same signed action after a lost answer (when the paymaster refuses that resend as a duplicate and the nonce is still unused, it signs the same calls again at the same nonce with an earlier deadline, so only one of them can land), and returns `true` once the chain shows that the transaction of the action asked for ran, pre-confirmed included: a transaction runs all its calls or none, so nothing is read back and the read API's lag never holds an action; `poolView` already counts the player's own receipts. It returns `false` when it finished an older stored action instead; call it again. `say` receives the status lines.
+`act` stores the signed action before sending it, resends that same signed action after a lost answer (when the paymaster refuses that resend as a duplicate and the nonce is still unused, it signs the same calls again at the same nonce with an earlier deadline, so only one of them can land), and returns `true` once the chain shows that the transaction of the action asked for ran, pre-confirmed included: a transaction runs all its calls or none, so nothing is read back. It returns once the feed holds what the action changed; when the push does not come within 3 seconds the SDK reads the transaction's receipt instead. It returns `false` when it finished an older stored action instead; call it again. `say` receives the status lines.
 
-A pick takes the match's one stake (`stakeAmount` from `/v1/matches`) and the locked amount the player was quoted (`QUOTED`, `quote(...)`): a pick that would lock less, because other picks moved the odds first, is refused with `odds moved`, and nothing is spent. For a match staked in a token (`stakeToken` not `0x0`) the same action first approves exactly that stake to the League; a virtual match takes `VIRTUAL_UNIT` and no approve.
+A pick takes the match's one stake (`stakeAmount` from `/v1/matches`) and the locked amount the player was quoted (`QUOTED`, `quote(...)`): a pick that would lock less, because other picks moved the odds first, is refused with `odds moved`, and nothing is spent. On a staked match a side whose liability plus that amount passes the pot plus the stake is refused with `side full`, which `sideFull(stake, numerator, denominator, liability)` tells first. For a match staked in a token (`stakeToken` not `0x0`) the same action first approves exactly that stake to the League; a virtual match takes `VIRTUAL_UNIT` and no approve.
 
 ```ts
 await account.act(me, store, "pick", matchId, [tokenCalls(TOKEN).approve(LEAGUE, STAKE), leagueCalls(LEAGUE).pick(matchId, 0, STAKE, QUOTED)], say);
 ```
 
-Claim with the bonus roll: the claim records the roll; its result is known from the entropy block's hash as soon as that block is sealed (show it then), and `settleClaim` credits the tickets 10 blocks later.
+Claim with the bonus roll: the claim records the roll; its result is known from the hash of the claim's block as soon as that block is sealed: the pick's row then carries it as `entropyHash` (show it then), and `settleClaim` credits the tickets 10 blocks later.
 
 ```ts
 await account.act(me, store, "claim", matchId, [leagueCalls(LEAGUE).claim(matchId)], say);
-const pick = await account.myPick(matchId, me.address);
-if (pick?.claim.kind === "rollPending") {
-  const block = pick.claim.entropyBlock, sealed = await provider.getBlock(block);
-  const won = ticketRoll(BigInt(pick.lockedAmount), rollRandom(CHAIN, LEAGUE, BigInt(matchId), me.address, BigInt(block), sealed.block_hash), match);
+const pick = await account.feed.until("/v1/picks", { player: me.address }, (picks) => picks.find((p) => p.matchId === matchId && !(p.claim.kind === "rollPending" && !p.claim.entropyHash)), 60);
+if (pick.claim.kind === "rollPending") {
+  const { entropyBlock: block, entropyHash } = pick.claim;
+  const won = ticketRoll(BigInt(pick.lockedAmount), rollRandom(CHAIN, LEAGUE, BigInt(matchId), me.address, BigInt(block), entropyHash!), match);
   if ((await provider.getBlockNumber()) >= block + 10) await account.act(me, store, "settleClaim", matchId, [leagueCalls(LEAGUE).settleClaim(matchId, me.address)], say);
 ```
 
-Strike, then reroll (the same call while a prize is in escrow) or keep. The prize drawn is known when the strike's block is sealed: `poolView` replays the pool from the read API plus the player's own receipts. `escrow` and `kept` are `{ entry, line, prize }`: `prize` is what the winner gets (`tokens`: `value` is the amount; `nft`: `value` is the token ID; `mint`: `value` is the definition). `remaining` counts what is left of each line, without the prizes drawn by a strike not settled yet.
+Strike, then reroll (the same call while a prize is in escrow) or keep. The prize drawn is known when the strike's block is sealed: the pool's events then carry that block's hash, and `poolView` draws from them, so call it again each time the feed changes `/v1/pool-events`. `escrow` and `kept` are `{ entry, line, prize }`: `prize` is what the winner gets (`tokens`: `value` is the amount; `nft`: `value` is the token ID; `mint`: `value` is the definition). `remaining` counts what is left of each line, without the prizes drawn by a strike not settled yet.
 
 ```ts
 await account.act(me, store, "strike", matchId, [gachaCalls(GACHA).strike(matchId)], say);
 await account.bring(me, store, matchId, (state) => {});
-const view = await account.poolView(matchId, me.address);
+const view = await account.feed.until("/v1/pool-events", { match: matchId }, (events) => poolView(events, GACHA, matchId, me.address), 20);
 if (view.escrow) await account.act(me, store, "strike", matchId, [gachaCalls(GACHA).strike(matchId)], say);
 await account.act(me, store, "keep", matchId, [gachaCalls(GACHA).keep(matchId)], say);
 ```
@@ -149,7 +160,7 @@ await account.signInWithController(controller);
 
 ## 8. Operate a league
 
-The league's admin or one of its operators sends these from an ordinary Starknet account (`operator`, an `Account` from starknet.js), in this order. `send` waits for each transaction, then gives it to the read API, so apps show it at once. `ingester` tries again while the read API's node has not seen the transaction yet, and logs a refusal instead of throwing: the transaction itself has landed.
+The league's admin or one of its operators sends these from an ordinary Starknet account (`operator`, an `Account` from starknet.js), in this order. `send` waits for each transaction, then gives it to the read API, so apps show it at once. `ingester` logs a refusal instead of throwing: the transaction itself has landed.
 
 ```ts
 const league = leagueCalls(LEAGUE), ingest = ingester(readApi, console.error);

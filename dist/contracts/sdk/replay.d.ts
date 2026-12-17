@@ -1,3 +1,4 @@
+import type { ChainEvent, MatchId } from "../../indexer/api.ts";
 export declare const PRIZE_KINDS: readonly ["tokens", "nft", "mint"];
 export type Prize = {
     kind: (typeof PRIZE_KINDS)[number];
@@ -92,3 +93,25 @@ export declare const SETTLE_BLOCKS = 10;
 export declare const names: PoolEvent["type"][];
 export declare function decodeEvent(event: RawEvent, gacha: string): PoolEvent | null;
 export declare const sealedHash: (x: any) => string | null;
+export type PoolView = ReturnType<typeof poolView>;
+export declare function poolView(rows: readonly ChainEvent[], gacha: string, match: MatchId, player: string): {
+    tickets: number;
+    remaining: number[];
+    escrow: {
+        entry: number;
+        line: number;
+        prize: Prize;
+    } | null;
+    kept: {
+        delivered: boolean;
+        tokenId: bigint | null;
+        entry: number;
+        line: number;
+        prize: Prize;
+    } | null;
+    count: number;
+    last: bigint;
+    cursor: bigint;
+    ahead: number;
+    mintsAt: number;
+};

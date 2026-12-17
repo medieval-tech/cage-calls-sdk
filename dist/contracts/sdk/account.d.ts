@@ -1,11 +1,10 @@
 import { type TypedData } from "starknet";
-import type { MatchId, Wire } from "../../indexer/api.ts";
+import type { MatchId } from "../../indexer/api.ts";
 import { type Opened } from "./ask.ts";
 import { type Call } from "./calls.ts";
 import type { Deployment } from "./deployments.ts";
-import { type PickView } from "./league.ts";
-import { type MigrationChain } from "./migration.ts";
-import { PRE_CONFIRMED } from "./chain.ts";
+import { type MigrationChain, type MoveRead } from "./migration.ts";
+import { PRE_CONFIRMED, type ChainRead } from "./chain.ts";
 import { type Sending } from "./send.ts";
 import { type Contracts } from "./session.ts";
 export type Bytes = Uint8Array;
@@ -38,7 +37,7 @@ export type KeyValue = {
 export type Chain = Pick<MigrationChain, "getEvents"> & {
     callContract(call: {
         contractAddress: string;
-        entrypoint: string;
+        entrypoint: ChainRead | MoveRead;
         calldata: string[];
     }, block?: number | typeof PRE_CONFIRMED): Promise<string[]>;
     getTransactionReceipt(txHash: string): Promise<any>;
@@ -93,7 +92,6 @@ export type Pending = {
     before: number;
     body: unknown;
     match: MatchId;
-    from?: number;
 };
 export type UnconfirmedSend = {
     call: Call;
@@ -114,6 +112,17 @@ export declare const untilBlock: (chain: Pick<Chain, "getBlockNumber">, block: n
 export declare const live: (s?: Session) => boolean;
 export declare function accountClient(c: AccountConfig): {
     read: <P extends import("./read.ts").ReadPath>(path: P, query: import("../../indexer/api.ts").Api[P]["query"]) => Promise<import("../../indexer/api.ts").Api[P]["response"]>;
+    feed: {
+        hold: () => () => void;
+        get: <P extends import("./read.ts").ReadPath>(path: P, query: import("../../indexer/api.ts").Api[P]["query"]) => import("./feed.ts").Shown<P>;
+        subscribe<P extends import("./read.ts").ReadPath>(path: P, query: import("../../indexer/api.ts").Api[P]["query"], listener: () => void): () => void;
+        reread(path?: import("./read.ts").ReadPath, query?: {
+            [x: string]: unknown;
+        }): Promise<void>;
+        until: <P extends import("./read.ts").ReadPath, T>(path: P, query: import("../../indexer/api.ts").Api[P]["query"], read: (data: import("../../indexer/api.ts").Api[P]["response"]) => T | undefined, seconds: number) => Promise<T>;
+        ran: (hash: string) => Promise<import("../../indexer/api.ts").Ran | null>;
+        wake(): void;
+    };
     store: (me: Me) => Promise<{
         mine: () => boolean;
         get: () => Saved;
@@ -136,29 +145,6 @@ export declare function accountClient(c: AccountConfig): {
         keep: (patch: Partial<Saved>) => Promise<void>;
         clearPending: (nonce: string) => Promise<void>;
     }, match: MatchId, say: (state: "drawing" | "arriving") => void) => Promise<void>;
-    poolView: (match: MatchId, player: string) => Promise<{
-        tickets: number;
-        remaining: number[];
-        escrow: {
-            entry: number;
-            line: number;
-            prize: import("./replay.ts").Prize;
-        } | null;
-        kept: {
-            delivered: boolean;
-            tokenId: bigint | null;
-            entry: number;
-            line: number;
-            prize: import("./replay.ts").Prize;
-        } | null;
-        count: number;
-        last: bigint;
-        cursor: bigint;
-        ahead: number;
-        mintsAt: number;
-    }>;
-    myPick: (match: MatchId, player: string) => Promise<Wire<PickView> | null>;
-    balanceOf: (token: string, player: string) => Promise<bigint>;
     nextFaucetAt: (player: string) => Promise<number>;
     sendCode: (email: string, league?: number | null) => Promise<any>;
     signInWithCode: (email: string, otp: string) => Promise<any>;

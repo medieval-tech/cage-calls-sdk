@@ -2,10 +2,15 @@ import { hash, shortString } from "starknet";
 import { Felts, hex } from "./league.js";
 export const PRIZE_KINDS = ["tokens", "nft", "mint"];
 export const lineOf = (prizes, entry) => { let end = 0; return prizes.findIndex((p) => entry <= (end += p.count)); };
+const drawn = new Map();
 function drawIndex(blockHash, pool, action, player, size) {
     if (size <= 0)
         throw new Error("Empty deck");
-    return Number(BigInt(hash.computePoseidonHashOnElements([shortString.encodeShortString("CAGECALLS_GACHA"), blockHash, pool, action, player])) % BigInt(size));
+    const seed = [blockHash, pool, action, player], key = seed.join();
+    let random = drawn.get(key);
+    if (random === undefined)
+        drawn.set(key, random = BigInt(hash.computePoseidonHashOnElements([shortString.encodeShortString("CAGECALLS_GACHA"), ...seed])));
+    return Number(random % BigInt(size));
 }
 /** Owned mutable accumulator; retain it between canonical event batches. */
 export function createReplay(pool) {
@@ -152,3 +157,18 @@ export function decodeEvent(event, gacha) {
     return decoded;
 }
 export const sealedHash = (x) => (x?.block_hash && (x.finality_status ?? x.status) !== "PRE_CONFIRMED" ? x.block_hash : null);
+export function poolView(rows, gacha, match, player) {
+    const hashes = new Map(), pool = BigInt(match), events = [];
+    for (const row of rows) {
+        const e = decodeEvent(row, gacha);
+        if (e)
+            events.push(e);
+        if (e?.type === "ActionQueued" && row.block_hash)
+            hashes.set(e.block, row.block_hash);
+    }
+    const state = applyEvents(createReplay(pool), events, hashes), me = BigInt(player);
+    const mine = state.actions.filter((a) => BigInt(a.player) === me), p = state.players.get(hex(me)), last = mine.at(-1)?.id ?? 0n;
+    const ahead = state.actions.filter((a) => a.id > state.settled && a.id <= last), mintsAt = Math.max(0, ...ahead.map((a) => (a.kind === "strike" ? a.block + SETTLE_BLOCKS : 0)));
+    const at = (entry) => { const line = lineOf(state.prizes, entry); return { entry, line, prize: state.prizes[line] }; };
+    return { tickets: p?.tickets ?? 0, remaining: remainingOf(state), escrow: p?.escrow ? at(p.escrow) : null, kept: p?.kept ? { ...at(p.kept), delivered: p.delivered, tokenId: p.tokenId } : null, count: mine.length, last, cursor: state.cursor, ahead: ahead.length, mintsAt };
+}

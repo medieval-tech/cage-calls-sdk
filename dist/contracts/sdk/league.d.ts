@@ -8,6 +8,7 @@ export declare const ODDS_MOVED = "odds moved";
 export declare const MAX_OUTCOMES = 32;
 export declare function seedAmounts(funding: bigint, weights: readonly bigint[]): bigint[];
 export declare const quote: (stake: bigint, numerator: bigint, denominator: bigint) => bigint;
+export declare const sideFull: (stake: bigint, numerator: bigint, denominator: bigint, liability: bigint) => boolean;
 export type TicketTerms = {
     stakeAmount: bigint | string;
     ticketCap: number;

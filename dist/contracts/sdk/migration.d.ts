@@ -1,6 +1,8 @@
-import { type Call as Read, type TypedData } from "starknet";
+import { type TypedData } from "starknet";
 import { type Call } from "./calls.ts";
 import type { PRE_CONFIRMED } from "./chain.ts";
+export declare const MOVE_READS: readonly ["escrowed_token", "get_owned_relics", "legacy_gacha", "linked", "max_migration_batch_size", "owner_of", "snapshot_credit", "snapshot_redeemed"];
+export type MoveRead = (typeof MOVE_READS)[number];
 export declare const moveMethods: (d: {
     relic: string;
 }) => [string, string][];
@@ -24,7 +26,11 @@ type Event = {
     transaction_hash?: string;
 };
 export type MigrationChain = {
-    callContract(call: Read): Promise<string[]>;
+    callContract(call: {
+        contractAddress: string;
+        entrypoint: MoveRead;
+        calldata: string[];
+    }): Promise<string[]>;
     getEvents(filter: {
         address: string;
         keys: string[][];

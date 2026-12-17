@@ -8,8 +8,9 @@ export type { AllowedToken, ClaimResult, LeagueView, MatchStatus, MatchSummary, 
 export { CAGECALLS_LOOK, leagueDetails, leagueLook, type LeagueLook, type Noun } from "./details.ts";
 export { consentText, controllerMessages, migrationCalls, moveCalls, signInTypedData, waiting, type MigrationChain, type MigrationDeployment } from "./migration.ts";
 export { ReadError, ingester, readClient, type ReadPath } from "./read.ts";
+export type { Feed, Shown } from "./feed.ts";
 export { chainReader } from "./chain.ts";
 export { fullAddress, sendingOf, shortAddress, type Sending } from "./send.ts";
-export { SETTLE_BLOCKS, lineOf, type Prize } from "./replay.ts";
+export { SETTLE_BLOCKS, lineOf, poolView, type PoolView, type Prize } from "./replay.ts";
 export { matchId } from "../../indexer/api.ts";
 export type * from "../../indexer/api.ts";

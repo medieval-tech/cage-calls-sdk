@@ -1,5 +1,7 @@
 import { RpcProvider, config } from "starknet";
 export const PRE_CONFIRMED = "pre_confirmed";
+export const CHAIN_METHODS = ["starknet_blockNumber", "starknet_call", "starknet_getBlockWithTxHashes", "starknet_getEvents", "starknet_getTransactionReceipt"];
+export const CHAIN_READS = ["action", "balance_of", "get_escape_and_status", "get_guardians_guids", "get_owners_guids", "is_session_revoked", "is_valid_outside_execution_nonce", "next_faucet_at", "owner_of", "pool", "supports_interface"];
 const viewOf = (r) => (typeof r?.block_number === "number" ? { block: r.block_number, txs: new Set((r.transactions ?? [r.transaction_hash]).map(BigInt)) } : null);
 export function steadyViews(fetcher) {
     let seen = { block: 0, txs: new Set() };
@@ -27,5 +29,13 @@ export function steadyViews(fetcher) {
         }
         throw new Error("the RPC kept answering from a pre-confirmed block older than one already read, or without saying which block it read");
     };
+}
+export const KEY_FILE = "~/.cache/cc-rebuild/alchemy.env";
+export function rpcUrl(rpc, key) {
+    if (!rpc.endsWith("/"))
+        throw new Error(`a deployment's rpc is the endpoint without its key and ends in /: ${rpc}`);
+    if (!key || !/^[\w-]+$/.test(key))
+        throw new Error(`ALCHEMY_KEY is missing: a live run reads it from ${KEY_FILE} (ALCHEMY_KEY=..., mode 600); tests take a fake upstream`);
+    return rpc + key;
 }
 export const chainReader = (nodeUrl, baseFetch) => new RpcProvider({ nodeUrl, blockIdentifier: PRE_CONFIRMED, baseFetch: steadyViews(baseFetch) });

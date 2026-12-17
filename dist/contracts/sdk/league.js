@@ -28,6 +28,7 @@ export function seedAmounts(funding, weights) {
     });
 }
 export const quote = (stake, numerator, denominator) => uint(uint(stake) * uint(denominator)) / uint(numerator);
+export const sideFull = (stake, numerator, denominator, liability) => liability + quote(stake, numerator, denominator) > denominator + stake;
 export function ticketsFor(locked, terms) {
     const unit = uint(BigInt(terms.stakeAmount)), cap = BigInt(terms.ticketCap), whole = uint(locked) / unit, least = whole < 1n ? 1n : whole;
     return { base: locked === 0n ? 0n : least > cap ? cap : least, bonus: whole >= 1n && whole < cap ? locked % unit : 0n, unit };

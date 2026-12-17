@@ -2,12 +2,13 @@ import { ec, hash, num } from "starknet";
 import { MOVE_SECONDS, digestOf, moveHash, signingHash } from "./ask.js";
 import { gachaCalls } from "./calls.js";
 import { OWNER_SECONDS, PLAY_SECONDS, executionHash, executionMessage, executionOf, outsideExecution, ownerExecution, walletCall } from "./execution.js";
-import { ODDS_MOVED, hex, limbs, parsePick, u256 } from "./league.js";
+import { readFeed } from "./feed.js";
+import { ODDS_MOVED, hex, limbs, u256 } from "./league.js";
 import { eventKeys, linkTypedData, signInTypedData } from "./migration.js";
 import { SERVICE_CHALLENGE, challengeOf, walletAddress, webauthnOwnerSignature } from "./passkey.js";
 import { PRE_CONFIRMED } from "./chain.js";
 import { readClient } from "./read.js";
-import { SETTLE_BLOCKS, applyEvents, createReplay, decodeEvent, lineOf, remainingOf, sealedHash } from "./replay.js";
+import { SETTLE_BLOCKS, poolView } from "./replay.js";
 import { fullAddress, parseAddress, sendCall } from "./send.js";
 import { queueOf, settlePools, withSettles } from "./settles.js";
 import { SESSION_SECONDS, keyGuid, passkeyGuid, sessionMessage, sessionOf } from "./session.js";
@@ -47,7 +48,7 @@ const serviceChallenge = (h) => { if (!SERVICE_CHALLENGE.test(h))
     throw fail("swapped", "the service asked the passkey to sign something other than its own challenge; nothing was signed"); return bytesOf(h); };
 export function accountClient(c) {
     const fetcher = c.fetch ?? ((...a) => fetch(...a));
-    const read = readClient(c.readApi, fetcher);
+    const read = readClient(c.readApi, fetcher), feed = readFeed(c.readApi, fetcher);
     async function api(method, path, body) {
         const res = await fetcher(`${c.service}${path}`, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(60_000) });
         const json = await res.json().catch(() => ({}));
@@ -104,10 +105,14 @@ export function accountClient(c) {
     const newSession = async (secs) => { const priv = `0x${hexOf(ec.starkCurve.utils.randomPrivateKey())}`, pub = ec.starkCurve.getStarkKey(priv); return { priv, play: { kind: "play", sessionPub: pub, expiresAt: await inSeconds(secs) } }; };
     const keepSession = (me, s, priv, play, ownerSessionSignature) => s.keep({ owner: me.publicKeyX, session: { priv, pub: play.sessionPub, expiresAt: play.expiresAt, sessionHash: sessionOf(chainId, me.address, c.deployment, play.expiresAt, play.sessionPub).hash, cacheOwnerGuid: num.toHex(passkeyGuid(ownerOf(me))), ownerSessionSignature } });
     const mined = async (txHash) => {
-        const receipt = await until("the transaction", () => c.chain.getTransactionReceipt(txHash), (r) => r?.execution_status !== undefined, 120);
-        if (receipt.execution_status !== "SUCCEEDED")
-            throw fail(String(receipt.revert_reason).includes(ODDS_MOVED) ? "odds_moved" : "reverted", `the transaction reverted: ${receipt.revert_reason ?? txHash}`);
-        return receipt;
+        let why = (await feed.ran(txHash))?.failed;
+        if (why === undefined) {
+            const receipt = await until("the transaction", () => c.chain.getTransactionReceipt(txHash), (r) => r?.execution_status !== undefined, 120);
+            why = receipt.execution_status === "SUCCEEDED" ? null : (receipt.revert_reason ?? txHash);
+            await feed.reread();
+        }
+        if (why !== null)
+            throw fail(String(why).includes(ODDS_MOVED) ? "odds_moved" : "reverted", `the transaction reverted: ${why}`);
     };
     const recovery = async (address) => escapeOf(await onChain({ contractAddress: address, entrypoint: "get_escape_and_status", calldata: [] }).catch((e) => { if (notOnChain(e))
         return null; throw e; }));
@@ -182,26 +187,28 @@ export function accountClient(c) {
         throw fail("storage", "this device cannot store its state; nothing was sent");
     } };
     const walletKey = (me) => num.toHex(BigInt(me.address));
+    const kept = {};
     async function store(me) {
-        const key = `cagecalls:${walletKey(me)}`;
+        const key = `cagecalls:${walletKey(me)}`, v = kept[key] ??= { saved: {}, last: Promise.resolve() };
+        const turn = (step) => v.last = v.last.then(step, step);
         const onDevice = async () => { const text = await c.storage.get(key); try {
             return JSON.parse(text ?? "{}");
         }
         catch {
             return {};
         } };
-        let saved = await onDevice().catch(() => ({}));
-        const mine = () => saved.owner === me.publicKeyX;
+        await turn(async () => { v.saved = await onDevice().catch(() => v.saved); });
+        const mine = () => v.saved.owner === me.publicKeyX;
         return {
             mine,
-            get: () => (mine() ? saved : { ...saved, session: undefined }),
-            keep: (patch) => stored(async () => { const next = { ...(await onDevice()), ...patch }; await c.storage.set(key, JSON.stringify(next)); saved = next; }),
-            clearPending: async (nonce) => {
-                const now = await onDevice().catch(() => ({})), without = (x) => (x.pending?.nonce === nonce ? { ...x, pending: undefined } : x);
-                saved = without(saved);
-                if (without(now) !== now)
-                    await c.storage.set(key, JSON.stringify(without(now))).catch(() => { });
-            },
+            get: () => (mine() ? v.saved : { ...v.saved, session: undefined }),
+            keep: (patch) => stored(() => turn(async () => { const next = { ...(await onDevice()), ...patch }; await c.storage.set(key, JSON.stringify(next)); v.saved = next; })),
+            clearPending: (nonce) => turn(async () => {
+                const now = await onDevice().catch(() => ({})), without = (x) => (x.pending?.nonce === nonce ? { ...x, pending: undefined } : x), after = without(now);
+                v.saved = without(v.saved);
+                if (after !== now)
+                    await c.storage.set(key, JSON.stringify(after)).catch(() => { });
+            }),
         };
     }
     const sendsOf = (me) => `cagecalls-send:${walletKey(me)}:`;
@@ -248,35 +255,23 @@ export function accountClient(c) {
         const e = outsideExecution(pool && line ? withSettles(calls, gacha, pool, { block: Number(block.block_number), ...line }) : calls, Math.min(Number(block.timestamp) + PLAY_SECONDS, again ? again.before - 1 : Infinity), again?.nonce);
         return { nonce: e.nonce, before: Number(e.executeBefore), body: { typedData: executionMessage(chainId, e), session: signed(sessionMessage(executionHash(chainId, me.address, e), session.sessionHash, BigInt(session.cacheOwnerGuid))) } };
     }
-    const ranIn = async (address, p) => {
-        if (!p.from)
-            return null;
-        const signed = executionHash(chainId, address, executionOf(p.body.typedData, chainId));
-        for (let token, first = true; first || token; first = false) {
-            const page = await c.chain.getEvents({ address, keys: [[EXECUTED], [signed]], from_block: { block_number: p.from }, to_block: PRE_CONFIRMED, chunk_size: 1000, continuation_token: token }).catch(() => null);
-            if (!page)
-                return null;
-            const tx = page.events[0]?.transaction_hash;
-            if (tx)
-                return mined(tx).catch(() => null);
-            token = page.continuation_token;
-        }
-        return null;
-    };
     async function relay(me, s, name, match, calls, sent) {
-        if (!s.get().pending) {
-            const [signed, from] = await Promise.all([signedPlay(me, s, name, calls), c.chain.getBlockNumber()]);
-            await s.keep({ pending: { name, match, from, ...signed } });
+        let p = s.get().pending;
+        if (!p) {
+            const play = await signedPlay(me, s, name, calls);
+            await s.keep({ pending: (p = { name, match, ...play }) });
         }
         const signer = (p) => p.body.session?.sessionPub;
-        const resign = async () => { const was = s.get().pending, calls = executionOf(was.body.typedData, chainId).calls.filter((x) => !(BigInt(x.to) === BigInt(gacha) && BigInt(x.selector) === SETTLE)), next = { ...was, ...(await signedPlay(me, s, was.name, calls, was)), before: was.before }; await s.keep({ pending: next }); return next; };
-        const now = s.get().session, by = signer(s.get().pending);
+        const resign = async () => { const calls = executionOf(p.body.typedData, chainId).calls.filter((x) => !(BigInt(x.to) === BigInt(gacha) && BigInt(x.selector) === SETTLE)), next = { ...p, ...(await signedPlay(me, s, p.name, calls, p)), before: p.before }; await s.keep({ pending: next }); return (p = next); };
+        const now = s.get().session, by = signer(p);
         if (now && by && by !== now.pub)
             await resign();
-        const { txHash, err, reason } = await submit(me.address, s.get().pending, resign), p = s.get().pending;
+        const { txHash, err, reason } = await submit(me.address, p, resign);
         if (!txHash) {
-            if ((await known(me.address, p.nonce)) === true)
-                return { pending: p, receipt: await ranIn(me.address, p) };
+            if ((await known(me.address, p.nonce)) === true) {
+                await feed.reread();
+                return p;
+            }
             const end = await endOf(me.address, p).catch(() => "open"), dead = reason === "session_outdated";
             if (dead && signer(p) === s.get().session?.pub)
                 await s.keep({ session: undefined });
@@ -285,49 +280,17 @@ export function accountClient(c) {
             throw dead && end !== "never" ? fail("outdated", err, p.name) : notDone(p.name, err, end);
         }
         sent(p);
-        const receipt = await mined(txHash).catch(async (e) => {
+        await mined(txHash).catch(async (e) => {
             const reverted = e.code === "reverted" || e.code === "odds_moved";
             if (reverted && (await known(me.address, p.nonce)) === true)
-                return ranIn(me.address, p);
+                return feed.reread();
             if (reverted)
                 await s.clearPending(p.nonce);
             throw Object.assign(e, { action: p.name });
         });
-        return { pending: p, receipt };
-    }
-    const fromReceipts = new Map(), sealed = new Map();
-    const remember = (receipt) => fromReceipts.set(receipt.transaction_hash, receipt.events.map((e) => ({ ...e, block_number: receipt.block_number ?? 0, block_hash: receipt.block_hash ?? "", transaction_hash: receipt.transaction_hash })));
-    const blockHash = async (block) => {
-        if (!sealed.has(block)) {
-            const h = sealedHash(await bounded(c.chain.getBlock(block), 15).catch(() => null));
-            if (h)
-                sealed.set(block, h);
-        }
-        return sealed.get(block);
-    };
-    async function poolView(match, player) {
-        const indexed = await read("/v1/pool-events", { match });
-        const indexedTx = new Set(indexed.map((e) => BigInt(e.transaction_hash)));
-        const pending = [...fromReceipts.values()].flat().filter((e) => !indexedTx.has(BigInt(e.transaction_hash)));
-        const events = [...indexed, ...pending].map((e) => decodeEvent(e, gacha)).filter((e) => e !== null && e.pool === BigInt(match));
-        const hashes = new Map();
-        for (const e of events)
-            if (e.type === "ActionQueued" && e.kind === "strike" && !hashes.has(e.block)) {
-                const h = await blockHash(e.block);
-                if (h)
-                    hashes.set(e.block, h);
-            }
-        const state = applyEvents(createReplay(BigInt(match)), events, hashes), me = BigInt(player);
-        const mine = state.actions.filter((a) => BigInt(a.player) === me), p = state.players.get(hex(me)), last = mine.at(-1)?.id ?? 0n;
-        const ahead = state.actions.filter((a) => a.id > state.settled && a.id <= last), mintsAt = Math.max(0, ...ahead.map((a) => (a.kind === "strike" ? a.block + SETTLE_BLOCKS : 0)));
-        const at = (entry) => { const line = lineOf(state.prizes, entry); return { entry, line, prize: state.prizes[line] }; };
-        return { tickets: p?.tickets ?? 0, remaining: remainingOf(state), escrow: p?.escrow ? at(p.escrow) : null, kept: p?.kept ? { ...at(p.kept), delivered: p.delivered, tokenId: p.tokenId } : null, count: mine.length, last, cursor: state.cursor, ahead: ahead.length, mintsAt };
+        return p;
     }
     const ask = (contractAddress, entrypoint, ...calldata) => onChain({ contractAddress, entrypoint, calldata });
-    const myPick = async (match, player) => {
-        const pick = parsePick(await ask(c.deployment.league, "pick_of", hex(BigInt(match)), player));
-        return pick && JSON.parse(JSON.stringify(pick, (_, v) => (typeof v === "bigint" ? String(v) : v)));
-    };
     const balanceOf = async (token, player) => u256(await ask(token, "balance_of", player));
     const holds = async (player, what) => ("token" in what ? (await balanceOf(what.token, player)) >= what.amount : BigInt((await ask(what.collection, "owner_of", ...limbs(what.tokenId).map(num.toHex)))[0]) === BigInt(player));
     const nextFaucetAt = async (player) => Number(BigInt((await ask(c.deployment.calls, "next_faucet_at", player))[0]));
@@ -337,9 +300,7 @@ export function accountClient(c) {
         say(`${name}: no passkey prompt`, { action: name, stage: "sending" });
         const sent = (p) => { if (isAction(p.name))
             say(`${p.name} sent; waiting for the chain`, { action: p.name, stage: "confirming" }); };
-        const { pending, receipt } = await relay(me, s, name, match, calls, sent);
-        if (receipt)
-            remember(receipt);
+        const leave = feed.hold(), pending = await relay(me, s, name, match, calls, sent).finally(leave);
         await s.clearPending(pending.nonce);
         if (!isAction(pending.name))
             return act(me, s, name, match, calls, say);
@@ -347,12 +308,13 @@ export function accountClient(c) {
         say(`${pending.name} done${asked ? "" : `; click ${name} again`}`, { action: pending.name, stage: "done", again: asked ? undefined : name });
         return asked;
     }
-    async function bring(me, s, match, say) {
-        const view = () => poolView(match, me.address), { settleAhead, deliver } = gachaCalls(gacha);
-        let v = await view();
+    const bring = (me, s, match, say) => { const leave = feed.hold(); return brought(me, s, match, say).finally(leave); };
+    async function brought(me, s, match, say) {
+        const { settleAhead, deliver } = gachaCalls(gacha), view = (ok) => feed.until("/v1/pool-events", { match }, (events) => { const v = poolView(events, gacha, match, me.address); return ok(v) ? v : undefined; }, 90);
+        let v = await view(() => true);
         if (v.cursor < v.last) {
             say("drawing");
-            v = await until("the draw", view, (x) => x.cursor >= x.last);
+            v = await view((x) => x.cursor >= x.last);
         }
         while (v.kept && !v.kept.delivered) {
             say("arriving");
@@ -361,11 +323,11 @@ export function accountClient(c) {
             if (calls.length) {
                 const p = await signedPlay(me, s, "prize", calls), { txHash, err } = await submit(me.address, p);
                 if (txHash)
-                    remember(await mined(txHash));
+                    await mined(txHash);
                 else if ((await known(me.address, p.nonce)) !== true)
                     throw notDone("prize", err, "open");
             }
-            v = await until("the prize", view, (x) => x.kept?.delivered === true || x.ahead < before);
+            v = await view((x) => x.kept?.delivered === true || x.ahead < before);
         }
     }
     async function wallet() {
@@ -380,7 +342,7 @@ export function accountClient(c) {
         }
     }
     return {
-        read, store, act, bring, poolView, myPick, balanceOf, nextFaucetAt,
+        read, feed, store, act, bring, nextFaucetAt,
         sendCode: (email, league) => api("POST", "/auth/email-otp/send-verification-otp", { email, league }),
         signInWithCode: (email, otp) => api("POST", "/auth/sign-in/email-otp", { email, otp }),
         signOut: () => api("POST", "/auth/sign-out", {}),

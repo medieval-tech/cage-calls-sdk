@@ -9,5 +9,5 @@ export { consentText, controllerMessages, migrationCalls, moveCalls, signInTyped
 export { ReadError, ingester, readClient } from "./read.js";
 export { chainReader } from "./chain.js";
 export { fullAddress, sendingOf, shortAddress } from "./send.js";
-export { SETTLE_BLOCKS, lineOf } from "./replay.js";
+export { SETTLE_BLOCKS, lineOf, poolView } from "./replay.js";
 export { matchId } from "../../indexer/api.js";

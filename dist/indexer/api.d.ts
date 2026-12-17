@@ -18,12 +18,21 @@ export type Match = {
     matchId: MatchId;
     leagueId: number;
 } & Wire<MatchSummary>;
+type PickClaim = Wire<PickView>["claim"];
 export type PickRow = {
     matchId: MatchId;
     player: Address;
     at: number;
     txHash: string;
-} & Wire<PickView>;
+} & Omit<Wire<PickView>, "claim"> & {
+    claim: Exclude<PickClaim, {
+        kind: "rollPending";
+    }> | (Extract<PickClaim, {
+        kind: "rollPending";
+    }> & {
+        entropyHash: string | null;
+    });
+};
 export type PrizeLine = Wire<Prize> & {
     left: number;
     tokenUri: string | null;
@@ -39,7 +48,8 @@ export type PoolSummary = {
 };
 export type ChainEvent = RawEvent & {
     block_number: number;
-    block_hash: string;
+    transaction_index: number;
+    block_hash: string | null;
     transaction_hash: string;
 };
 export type Tickets = {
@@ -66,6 +76,10 @@ export type Nft = {
     tokenId: U256;
     owner: Address;
     tokenUri: string | null;
+};
+export type Balance = {
+    token: Address;
+    balance: U256 | null;
 };
 export type Migration = {
     old: Address;
@@ -178,6 +192,12 @@ export type Api = {
             next: string | null;
         };
     };
+    "/v1/balances": {
+        query: {
+            player: Address;
+        };
+        response: Balance[];
+    };
     "/v1/migration": {
         query: {
             old: Address;
@@ -198,11 +218,29 @@ export type Api = {
         response: Analytics;
     };
 };
-export declare const INGEST_PATH = "/v1/ingest";
+export declare const INGEST_PATH = "/v1/ingest", STREAM_PATH = "/v1/stream", PUSH_PATH = "/v1/push";
+export declare const READ_CACHE_SECONDS = 1, VERSION_HEADER = "x-version", PING = "ping";
+export type Change = {
+    route: keyof Api;
+    of: Record<string, string | number>;
+    key: Record<string, string>;
+    rows: unknown[];
+};
+export type Ran = {
+    hash: string;
+    failed: string | null;
+};
+export type Pushed = {
+    version: number;
+    after: number;
+    changes: Change[];
+    txs: Ran[];
+};
 export type Ingested = {
     events: number;
 };
-export declare const ingestRequest: (readApi: string, acceptedTx: string) => [string, {
+export declare const ingestRequest: (readApi: string, acceptedTx: string, secret?: string) => [string, {
     method: "POST";
+    headers?: Record<string, string>;
 }];
 export {};

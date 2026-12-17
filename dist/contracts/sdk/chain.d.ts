@@ -1,6 +1,11 @@
 import { RpcProvider, type RpcProviderOptions } from "starknet";
 export declare const PRE_CONFIRMED: "pre_confirmed";
+export declare const CHAIN_METHODS: readonly ["starknet_blockNumber", "starknet_call", "starknet_getBlockWithTxHashes", "starknet_getEvents", "starknet_getTransactionReceipt"];
+export declare const CHAIN_READS: readonly ["action", "balance_of", "get_escape_and_status", "get_guardians_guids", "get_owners_guids", "is_session_revoked", "is_valid_outside_execution_nonce", "next_faucet_at", "owner_of", "pool", "supports_interface"];
+export type ChainRead = (typeof CHAIN_READS)[number];
 type Fetch = NonNullable<RpcProviderOptions["baseFetch"]>;
 export declare function steadyViews(fetcher?: Fetch): Fetch;
+export declare const KEY_FILE = "~/.cache/cc-rebuild/alchemy.env";
+export declare function rpcUrl(rpc: string, key: string | undefined): string;
 export declare const chainReader: (nodeUrl: string, baseFetch?: Fetch) => RpcProvider;
 export {};

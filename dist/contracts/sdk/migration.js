@@ -1,5 +1,6 @@
 import { hash } from "starknet";
 import { MAX_CALLS, call, entrypointOf, leagueCalls } from "./calls.js";
+export const MOVE_READS = ["escrowed_token", "get_owned_relics", "legacy_gacha", "linked", "max_migration_batch_size", "owner_of", "snapshot_credit", "snapshot_redeemed"];
 import { hex, limbs, u256 } from "./league.js";
 const pair = (n) => limbs(BigInt(n)).map(hex);
 export const moveMethods = (d) => ["link", "migrate_relics"].map((method) => [d.relic, method]);

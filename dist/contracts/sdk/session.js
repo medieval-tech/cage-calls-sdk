@@ -3,7 +3,8 @@ import { moveMethods } from "./migration.js";
 import { webauthnSignerFelts } from "./passkey.js";
 export const SESSION_SECONDS = 30 * 86_400;
 const methodsOf = (d) => [...d.tokens.map((token) => [token, "approve"]), [d.calls, "faucet"], [d.league, "pick"], [d.league, "claim"], [d.league, "settle_claim"], [d.league, "redeem_snapshot"],
-    [d.gacha, "strike"], [d.gacha, "keep"], [d.gacha, "settle"], [d.gacha, "deliver"], ...moveMethods(d)];
+    [d.gacha, "strike"], [d.gacha, "keep"], [d.gacha, "settle"], [d.gacha, "deliver"], ...moveMethods(d), ...OPERATOR_METHODS.map((m) => [d.league, m])];
+const OPERATOR_METHODS = ["register_participant", "update_participant", "create_match", "open_picks", "close_picks", "propose_result", "finalize_result", "cancel_match", "open_pool"];
 const { poseidonHash, poseidonHashMany } = ec.starkCurve, selector = (name) => BigInt(hash.getSelectorFromName(name)), short = (t) => BigInt(shortString.encodeShortString(t)), hex = (v) => `0x${v.toString(16)}`;
 const SESSION_TYPE = selector('"Session"("Expires At":"timestamp","Allowed Methods":"merkletree","Metadata":"string","Session Key":"felt")'), METHOD_TYPE = selector('"Allowed Method"("Contract Address":"ContractAddress","selector":"selector")');
 const DOMAIN_TYPE = selector('"StarknetDomain"("name":"shortstring","version":"shortstring","chainId":"shortstring","revision":"shortstring")');
