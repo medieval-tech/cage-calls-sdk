@@ -1,6 +1,6 @@
 {
   "name": "@medievaltech/cage-calls-sdk",
-  "version": "1.0.0-next.5",
+  "version": "1.0.0-next.6",
   "description": "The CageCalls client: account and passkey sign-in, play sessions, transaction builders for players and operators, the read API, and the move from a Controller account.",
   "license": "MIT",
   "repository": {

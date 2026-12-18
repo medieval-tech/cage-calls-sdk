@@ -84,6 +84,13 @@ export function readFeed(base, fetcher) {
         again(e, Math.min(30_000, 1_000 * 2 ** (e.fails - 1)));
     }).finally(() => { e.reading = undefined; });
     const heard = (m) => {
+        if (m.version < last()) {
+            recent.length = 0;
+            for (const e of entries.values()) {
+                e.version = 0;
+                again(e, Math.random() * 1000);
+            }
+        }
         recent.push(m);
         if (recent.length > RECENT)
             recent.shift();

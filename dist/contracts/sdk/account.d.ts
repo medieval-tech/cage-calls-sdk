@@ -53,6 +53,7 @@ export type AccountConfig = {
     chain: Chain;
     storage: KeyValue;
     fetch?: typeof fetch;
+    back?: string;
 } & ({
     passkey: Passkey;
     open?: Open;
@@ -60,7 +61,7 @@ export type AccountConfig = {
     passkey: "tab";
     open: Open;
 });
-declare const ESCAPE_STATUSES: readonly ["none", "waiting", "ready", "expired"];
+export declare const ESCAPE_STATUSES: readonly ["none", "waiting", "ready", "expired"];
 export type Escape = {
     status: (typeof ESCAPE_STATUSES)[number];
     readyAt: number | null;
@@ -195,4 +196,3 @@ export type Account = ReturnType<typeof accountClient>;
 export type AccountStore = Awaited<ReturnType<Account["store"]>>;
 export type ActionName = Parameters<Account["act"]>[2];
 export type ActionEvent = NonNullable<Parameters<Parameters<Account["act"]>[5]>[1]>;
-export {};

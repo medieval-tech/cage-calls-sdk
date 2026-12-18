@@ -12,7 +12,7 @@ import { SETTLE_BLOCKS, poolView } from "./replay.js";
 import { fullAddress, parseAddress, sendCall } from "./send.js";
 import { queueOf, settlePools, withSettles } from "./settles.js";
 import { SESSION_SECONDS, keyGuid, passkeyGuid, sessionMessage, sessionOf } from "./session.js";
-const ESCAPE_STATUSES = ["none", "waiting", "ready", "expired"];
+export const ESCAPE_STATUSES = ["none", "waiting", "ready", "expired"];
 export const escapeOf = (felts) => { const status = felts ? ESCAPE_STATUSES[Number(BigInt(felts.at(-1)))] : "none"; return { status, readyAt: status === "none" ? null : Number(BigInt(felts[0])) }; };
 const SRC6 = "0x2ceccef7f994940b3962a6c67e0ba4fcd37df7d131417c604f91e03caecc1cd", EXECUTED = hash.getSelectorFromName("TransactionExecuted"), GUARDIAN_DROPPED = hash.getSelectorFromName("GuardianEscapedGuid"), notOnChain = (e) => /contract not found/i.test(e.message);
 const fail = (code, message, action) => Object.assign(new Error(message), { code, action });
@@ -71,7 +71,7 @@ export function accountClient(c) {
     const inTab = async (open, wallet, ask) => {
         if (!open)
             throw new Error("accountClient was given no open, so it cannot open the site in a browser tab");
-        const secret = hexOf(ec.starkCurve.utils.randomPrivateKey()), { code } = await api("POST", "/app/ask", { ask, lock: digestOf(secret) });
+        const secret = hexOf(ec.starkCurve.utils.randomPrivateKey()), { code } = await api("POST", "/app/ask", { ask, lock: digestOf(secret), back: c.back });
         const signs = ask.kind === "create" || ask.kind === "move" ? "" : `&signs=${signingHash(chainId, c.deployment, wallet, ask)}`, once = /[?&]r=([0-9a-f]{64})$/.exec((await open(`${c.origin}/#/app?code=${code}${signs}`)) ?? "")?.[1];
         if (!once)
             throw fail("not_back", ask.kind === "move" ? "the move did not come back to the app; read the Controller's link to see what moved" : "the passkey step did not come back to the app; nothing was sent");
@@ -104,13 +104,13 @@ export function accountClient(c) {
     const ownerSignature = async (me, ask) => signatureOf(me, ask, await passkey(me.address, ask));
     const newSession = async (secs) => { const priv = `0x${hexOf(ec.starkCurve.utils.randomPrivateKey())}`, pub = ec.starkCurve.getStarkKey(priv); return { priv, play: { kind: "play", sessionPub: pub, expiresAt: await inSeconds(secs) } }; };
     const keepSession = (me, s, priv, play, ownerSessionSignature) => s.keep({ owner: me.publicKeyX, session: { priv, pub: play.sessionPub, expiresAt: play.expiresAt, sessionHash: sessionOf(chainId, me.address, c.deployment, play.expiresAt, play.sessionPub).hash, cacheOwnerGuid: num.toHex(passkeyGuid(ownerOf(me))), ownerSessionSignature } });
+    const receiptFallback = async (txHash) => {
+        const receipt = await until("the transaction", () => c.chain.getTransactionReceipt(txHash), (r) => r?.execution_status !== undefined, 120);
+        await feed.reread();
+        return receipt.execution_status === "SUCCEEDED" ? null : (receipt.revert_reason ?? txHash);
+    };
     const mined = async (txHash) => {
-        let why = (await feed.ran(txHash))?.failed;
-        if (why === undefined) {
-            const receipt = await until("the transaction", () => c.chain.getTransactionReceipt(txHash), (r) => r?.execution_status !== undefined, 120);
-            why = receipt.execution_status === "SUCCEEDED" ? null : (receipt.revert_reason ?? txHash);
-            await feed.reread();
-        }
+        const pushed = await feed.ran(txHash), why = pushed ? pushed.failed : await receiptFallback(txHash);
         if (why !== null)
             throw fail(String(why).includes(ODDS_MOVED) ? "odds_moved" : "reverted", `the transaction reverted: ${why}`);
     };

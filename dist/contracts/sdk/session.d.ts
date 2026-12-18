@@ -23,4 +23,5 @@ export declare function sessionOf(chainId: string, account: string, contracts: C
 export type PlaySession = ReturnType<typeof sessionOf>["session"];
 export declare const sessionMessage: (execHash: string, sessionHash: string, cacheOwnerGuid: bigint) => string;
 export declare const keyGuid: (publicKey: string) => bigint;
+export declare const webauthnGuid: (felts: (string | bigint)[]) => bigint;
 export declare const passkeyGuid: (o: PasskeyOwner) => bigint;

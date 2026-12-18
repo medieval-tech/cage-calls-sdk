@@ -1,10 +1,11 @@
 import { ec, hash, shortString } from "starknet";
 import { moveMethods } from "./migration.js";
+import { curatorMethods } from "./amma.js";
 import { webauthnSignerFelts } from "./passkey.js";
 export const SESSION_SECONDS = 30 * 86_400;
 const methodsOf = (d) => [...d.tokens.map((token) => [token, "approve"]), [d.calls, "faucet"], [d.league, "pick"], [d.league, "claim"], [d.league, "settle_claim"], [d.league, "redeem_snapshot"],
-    [d.gacha, "strike"], [d.gacha, "keep"], [d.gacha, "settle"], [d.gacha, "deliver"], ...moveMethods(d), ...OPERATOR_METHODS.map((m) => [d.league, m])];
-const OPERATOR_METHODS = ["register_participant", "update_participant", "create_match", "open_picks", "close_picks", "propose_result", "finalize_result", "cancel_match", "open_pool"];
+    [d.gacha, "strike"], [d.gacha, "keep"], [d.gacha, "settle"], [d.gacha, "deliver"], ...moveMethods(d), ...curatorMethods(d), ...OPERATOR_METHODS.map((m) => [d.league, m])];
+const OPERATOR_METHODS = ["register_participant", "update_participant", "create_match", "open_picks", "close_picks", "propose_result", "finalize_result", "cancel_match", "open_pool", "withdraw_sponsor"];
 const { poseidonHash, poseidonHashMany } = ec.starkCurve, selector = (name) => BigInt(hash.getSelectorFromName(name)), short = (t) => BigInt(shortString.encodeShortString(t)), hex = (v) => `0x${v.toString(16)}`;
 const SESSION_TYPE = selector('"Session"("Expires At":"timestamp","Allowed Methods":"merkletree","Metadata":"string","Session Key":"felt")'), METHOD_TYPE = selector('"Allowed Method"("Contract Address":"ContractAddress","selector":"selector")');
 const DOMAIN_TYPE = selector('"StarknetDomain"("name":"shortstring","version":"shortstring","chainId":"shortstring","revision":"shortstring")');
@@ -37,4 +38,5 @@ export function sessionOf(chainId, account, contracts, expiresAt, sessionPub) {
 }
 export const sessionMessage = (execHash, sessionHash, cacheOwnerGuid) => hex(poseidonHashMany([BigInt(execHash), BigInt(sessionHash), cacheOwnerGuid]));
 export const keyGuid = (publicKey) => poseidonHash(short("Starknet Signer"), BigInt(publicKey));
-export const passkeyGuid = (o) => poseidonHashMany([short("Webauthn Signer"), ...webauthnSignerFelts(o)]);
+export const webauthnGuid = (felts) => poseidonHashMany([short("Webauthn Signer"), ...felts.map(BigInt)]);
+export const passkeyGuid = (o) => webauthnGuid(webauthnSignerFelts(o));

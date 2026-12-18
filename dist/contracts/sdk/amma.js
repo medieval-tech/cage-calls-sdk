@@ -44,4 +44,5 @@ export function relicDefinitionId(key) {
 const definition = (d) => [...limbs(relicDefinitionId(d)),
     ...Object.keys(METADATA).flatMap((k) => { const v = d[k]; return typeof v === "bigint" ? limbs(v) : [typeof v === "string" ? (v ? shortString.encodeShortString(v) : 0) : v]; }),
     ...text(d.eventName), ...text(d.tokenUri), d.firstEdition, d.maxEditions];
+export const curatorMethods = (d) => [[d.relic, "register_definitions"]];
 export const registerDefinitions = (relic, definitions) => call(relic, "register_definitions", [definitions.length, ...definitions.flatMap(definition)]);

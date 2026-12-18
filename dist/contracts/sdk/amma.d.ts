@@ -66,5 +66,8 @@ export type RelicDefinition = RelicMetadata & {
 };
 export type RelicDefinitionKey = Pick<RelicMetadata, "seasonId" | "fightId" | "fighterId" | "opponentId" | "relicIndex" | "rarity">;
 export declare function relicDefinitionId(key: RelicDefinitionKey): bigint;
+export declare const curatorMethods: (d: {
+    relic: string;
+}) => [string, string][];
 export declare const registerDefinitions: (relic: string, definitions: readonly RelicDefinition[]) => Call;
 export {};
