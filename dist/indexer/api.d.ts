@@ -1,5 +1,6 @@
 import type { AllowedToken, LeagueView, MatchSummary, ParticipantEntry, PickView } from "../contracts/sdk/league.ts";
 import type { Prize, RawEvent } from "../contracts/sdk/replay.ts";
+import type * as Sdk from "../contracts/sdk/index.ts";
 export type Wire<T> = T extends bigint ? string : T extends object ? {
     [K in keyof T]: Wire<T[K]>;
 } : T;
@@ -243,4 +244,125 @@ export declare const ingestRequest: (readApi: string, acceptedTx: string, secret
     method: "POST";
     headers?: Record<string, string>;
 }];
+type Row<R extends keyof Api> = Api[R]["response"] extends (infer One)[] ? One : Api[R]["response"];
+type Reads<Has extends Want, Want, TypedNotRead extends string = never> = [Has, Want, TypedNotRead];
+export type Outside = {
+    ammaApp: {
+        sdk: Pick<typeof Sdk, "accountClient" | "chainReader" | "migrationCalls" | "SEPOLIA" | "live" | "faucet" | "FAUCET_AMOUNT" | "CALLS_DECIMALS" | "gachaCalls" | "leagueCalls" | "tokenCalls" | "quote" | "ticketsFor" | "poolView" | "readClient" | "matchId" | "SETTLE_BLOCKS">;
+        types: [Sdk.Chain, Sdk.Open, Sdk.Passkey, Sdk.AccountStore, Sdk.Me, Sdk.Session, Sdk.ActionName, Sdk.ActionEvent, Sdk.Call, Sdk.MatchId, Sdk.Match, Sdk.PickRow, Sdk.PoolSummary, Sdk.Tickets, Sdk.Nft, Sdk.Migration];
+        account: Pick<Sdk.Account, "act" | "bring" | "wallet" | "store" | "nextFaucetAt" | "recovery" | "cancelRecovery" | "createPasskey" | "move" | "openSession" | "revokeSession" | "sendCode" | "signInWithCode" | "signOut">;
+        routes: Pick<Api, "/v1/matches" | "/v1/picks" | "/v1/pools" | "/v1/tickets" | "/v1/nfts" | "/v1/pool-events" | "/v1/balances" | "/v1/migration">;
+    };
+    adminPortal: {
+        mirrors: {
+            seedAmounts: typeof Sdk.seedAmounts;
+            relicDefinitionId: typeof Sdk.relicDefinitionId;
+            poolEditionCount: typeof Sdk.ammaMix;
+        };
+        leagues: Reads<Row<"/v1/leagues">, {
+            leagueId: number;
+            admin: string;
+            name: string;
+            details: string;
+            operators: string[];
+            prizeContracts: {
+                contract: string;
+                allowed: boolean;
+            }[];
+        }>;
+        participants: Reads<Row<"/v1/participants">, {
+            leagueId: number;
+            participantId: `${bigint}` | string;
+            name: string;
+            details: string;
+        }>;
+        tokens: Reads<Row<"/v1/tokens">, {
+            address: string;
+            kind?: "token" | "nft";
+            name?: string | null;
+            symbol: string | null;
+            decimals: number | null;
+            allowed?: boolean;
+        }>;
+        matches: Reads<Row<"/v1/matches">, {
+            matchId: MatchId;
+            eventName: string;
+            outcomes: {
+                label: string;
+            }[];
+        }>;
+        picks: Reads<Row<"/v1/picks">, {
+            at: number;
+            outcomeIndex: number;
+            stakeAmount: string;
+        }>;
+        analytics: Reads<Row<"/v1/analytics">, {
+            overview: Reach & {
+                predictionsPerPlayer: number;
+                repeatPlayers: number;
+                correct: number;
+                wrong: number;
+                voided: number;
+                unresolved: number;
+            };
+            daily: (Reach & {
+                day: string;
+                newPlayers: number;
+                cumulativePlayers: number;
+            })[];
+            events: (Reach & {
+                seasonId: string;
+                eventName: string;
+                newPlayers: number;
+                returningPlayers: number;
+                allMatchesPlayers: number;
+                matches: (Reach & {
+                    matchId: MatchId;
+                })[];
+            })[];
+            relicsMinted?: Partial<Record<number, number>>;
+        }>;
+        ingest: Reads<Ingested, {
+            events: number;
+        }>;
+    };
+    backend: {
+        mirrors: {
+            baseTickets: typeof Sdk.ticketsFor;
+        };
+        matches: Reads<Row<"/v1/matches">, {
+            matchId: string;
+            eventName: string;
+            outcomes: {
+                participantId: string;
+            }[];
+            stakeAmount: string;
+            ticketCap: number;
+            status: {
+                kind: "draft" | "open" | "closed";
+            } | {
+                kind: "pending";
+            } | {
+                kind: "finalized";
+                result: {
+                    kind: "outcome";
+                    index: number;
+                } | {
+                    kind: "void";
+                };
+            };
+        }, "leagueId" | "reason">;
+        picks: Reads<Row<"/v1/picks">, {
+            player: string;
+            at: number;
+            outcomeIndex: number;
+            stakeAmount: string;
+            lockedAmount: string;
+        }, "matchId">;
+        migration: Reads<Api["/v1/migration"]["response"], {
+            old: string;
+            new: string | null;
+        } | null, "relicsOnOld" | "relicsEscrowed" | "relicsMoved" | "ticketsCredited" | "ticketsRedeemed" | "matchId" | "amount">;
+    };
+};
 export {};

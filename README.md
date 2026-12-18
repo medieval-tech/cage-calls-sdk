@@ -56,7 +56,7 @@ let { me } = await account.wallet();
 if (!me) { await account.createPasskey(); me = (await account.wallet()).me!; }
 ```
 
-Social sign-in: `await account.socialSignInUrl(provider, back)` returns the provider's URL to open; the service redirects back to `back` with its session cookie. `account.providers()` lists the configured providers.
+Social sign-in: `await account.socialSignInUrl(provider, back)` returns the provider's URL to open; the service redirects back to `back` with its session cookie. `account.providers()` lists the configured providers. `await account.proof()` returns a token that proves to our backend, for 120 s, that the signed-in player owns its wallet (`account/ACCOUNT.md`, `POST /proof`): send it with the one request it is for.
 
 ## 3. The play session
 
@@ -171,6 +171,8 @@ const send = async (...calls: Call[]) => {
   await ingest(transaction_hash);
 };
 ```
+
+A website of ours signed in with a passkey wallet (the admin portal) sends the same calls from its play session instead, with no prompt: `send` becomes `await account.act(me, store, "operate", match, calls, say)`, `match` the match the calls are about, `"0"` for none. It resolves once the chain ran the transaction; the last event `say` gets, `stage: "done"`, carries the `txHash` the service answered, and the service gives it to the read API itself. When that answer was lost and the chain already shows the send's nonce used, the send is done without a hash: show it done, and read what it changed from the read API. The session runs the League's operator calls (`OPERATOR_METHODS`, `session.ts`) and a curator's `register_definitions`, at most `MAX_CALLS` calls a send (`calls.ts`) and `CALLDATA_FELTS` calldata felts a call, `ACTIONS_PER_DAY` sends a day per wallet (both in `account/src/service.ts`); an approve of a stake goes in the same send as its `open_picks`. A refusal throws an error whose `reason` is the service's code (`not_allowed`, `limit`, `paymaster`) and whose message says why, the paymaster's reason included. One send is kept until the chain has it or it expires (`PLAY_SECONDS`, `execution.ts`): the next `act` sends it first.
 
 **1. Participants.** Each fighter or team once per league, under an id you choose (not 0). The same participant again changes nothing; `updateParticipant` changes the name or the details (at most 100 and 1,000 bytes).
 

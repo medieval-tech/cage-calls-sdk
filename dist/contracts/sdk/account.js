@@ -139,7 +139,7 @@ export function accountClient(c) {
             catch (e) {
                 err = e.message;
                 reason = e.error;
-                if (e.error === "session_outdated")
+                if (e.status >= 400 && e.status < 500 && e.error !== "paymaster")
                     break;
                 if (e.status === 409 && e.error === "paymaster" && again && (await known(address, p.nonce)) === false) {
                     p = await again();
@@ -277,7 +277,7 @@ export function accountClient(c) {
                 await s.keep({ session: undefined });
             if (end === "never")
                 await s.clearPending(p.nonce);
-            throw dead && end !== "never" ? fail("outdated", err, p.name) : notDone(p.name, err, end);
+            throw dead && end !== "never" ? fail("outdated", err, p.name) : notDone(p.name, err, end, reason);
         }
         sent(p);
         await mined(txHash).catch(async (e) => {
@@ -288,13 +288,13 @@ export function accountClient(c) {
                 await s.clearPending(p.nonce);
             throw Object.assign(e, { action: p.name });
         });
-        return p;
+        return { ...p, txHash };
     }
     const ask = (contractAddress, entrypoint, ...calldata) => onChain({ contractAddress, entrypoint, calldata });
     const balanceOf = async (token, player) => u256(await ask(token, "balance_of", player));
     const holds = async (player, what) => ("token" in what ? (await balanceOf(what.token, player)) >= what.amount : BigInt((await ask(what.collection, "owner_of", ...limbs(what.tokenId).map(num.toHex)))[0]) === BigInt(player));
     const nextFaucetAt = async (player) => Number(BigInt((await ask(c.deployment.calls, "next_faucet_at", player))[0]));
-    const ACTIONS = ["pick", "claim", "settleClaim", "strike", "keep", "link", "migrate", "faucet"];
+    const ACTIONS = ["pick", "claim", "settleClaim", "strike", "keep", "link", "migrate", "faucet", "operate"];
     const isAction = (name) => ACTIONS.includes(name);
     async function act(me, s, name, match, calls, say) {
         say(`${name}: no passkey prompt`, { action: name, stage: "sending" });
@@ -305,7 +305,7 @@ export function accountClient(c) {
         if (!isAction(pending.name))
             return act(me, s, name, match, calls, say);
         const asked = pending.name === name && pending.match === match;
-        say(`${pending.name} done${asked ? "" : `; click ${name} again`}`, { action: pending.name, stage: "done", again: asked ? undefined : name });
+        say(`${pending.name} done${asked ? "" : `; click ${name} again`}`, { action: pending.name, stage: "done", again: asked ? undefined : name, txHash: pending.txHash });
         return asked;
     }
     const bring = (me, s, match, say) => { const leave = feed.hold(); return brought(me, s, match, say).finally(leave); };
@@ -351,6 +351,7 @@ export function accountClient(c) {
             await api("POST", "/auth/controller/sign-in", { controller: controller.address, challenge, signature: await controller.signMessage(signInTypedData(chainId, c.origin, controller.address, challenge)) });
         },
         providers: async () => (await api("GET", "/providers")).providers,
+        proof: async () => (await api("POST", "/proof", {})).token,
         socialSignInUrl: async (provider, back) => (await api("POST", "/auth/sign-in/social", { provider, callbackURL: back, errorCallbackURL: back })).url,
         wallet,
         createPasskey: async () => api("POST", "/passkey/register/finish", await created(false)),

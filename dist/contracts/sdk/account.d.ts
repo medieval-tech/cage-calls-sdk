@@ -135,10 +135,11 @@ export declare function accountClient(c: AccountConfig): {
         get: () => Saved;
         keep: (patch: Partial<Saved>) => Promise<void>;
         clearPending: (nonce: string) => Promise<void>;
-    }, name: "claim" | "strike" | "keep" | "link" | "pick" | "faucet" | "settleClaim" | "migrate", match: MatchId, calls: Call[], say: (status: string, event?: {
-        action: "claim" | "strike" | "keep" | "link" | "pick" | "faucet" | "settleClaim" | "migrate";
+    }, name: "claim" | "strike" | "keep" | "link" | "faucet" | "pick" | "settleClaim" | "migrate" | "operate", match: MatchId, calls: Call[], say: (status: string, event?: {
+        action: "claim" | "strike" | "keep" | "link" | "faucet" | "pick" | "settleClaim" | "migrate" | "operate";
         stage: "sending" | "confirming" | "done";
-        again?: "claim" | "strike" | "keep" | "link" | "pick" | "faucet" | "settleClaim" | "migrate";
+        again?: "claim" | "strike" | "keep" | "link" | "faucet" | "pick" | "settleClaim" | "migrate" | "operate";
+        txHash?: string;
     }) => void) => Promise<boolean>;
     bring: (me: Me, s: {
         mine: () => boolean;
@@ -152,6 +153,7 @@ export declare function accountClient(c: AccountConfig): {
     signOut: () => Promise<any>;
     signInWithController(controller: Controller): Promise<void>;
     providers: () => Promise<string[]>;
+    proof: () => Promise<string>;
     socialSignInUrl: (provider: string, back: string) => Promise<string>;
     wallet: () => Promise<{
         signedIn: boolean;
