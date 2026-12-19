@@ -1,11 +1,12 @@
 import type { Call } from "./calls.ts";
 import { type Sending } from "./send.ts";
-import { type Contracts } from "./session.ts";
+import { type Contracts, type SessionFor } from "./session.ts";
 export type Ask = {
     kind: "create";
     recover: boolean;
 } | {
     kind: "play";
+    sessionFor: SessionFor;
     sessionPub: string;
     expiresAt: number;
 } | {

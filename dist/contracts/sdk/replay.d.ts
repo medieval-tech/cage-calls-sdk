@@ -81,6 +81,16 @@ export declare function createReplay(pool: bigint): Replay;
  * On contradictory evidence discard the state; on a reorg rebuild from canonical history.
  */
 export declare function applyEvents(state: Replay, events: readonly PoolEvent[], blockHashes: ReadonlyMap<number, string>): Replay;
+export type Striker = {
+    open: boolean;
+    tickets: number;
+    free: number;
+    struck?: boolean;
+};
+export declare const strikeRule: ({ open, tickets, free, struck }: Striker) => "pool not open" | "no tickets" | "no alternate entry" | {
+    left: number;
+};
+export declare const keepRule: ({ tickets, struck }: Striker) => "nothing to keep" | null;
 export declare const remainingOf: ({ prizes, deck }: Replay) => number[];
 /** Full replay uses the same transition as incremental updates. */
 export declare function replay(events: readonly PoolEvent[], blockHashes: ReadonlyMap<number, string>, poolId: bigint): Replay;

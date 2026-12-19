@@ -11,6 +11,6 @@ export function ownerCall(wallet, call) {
         return selector === REVOKE && felts === 1 ? "pause" : selector === CANCEL && felts === 0 ? "cancel" : null;
     return recipientOf(wallet, call) === null ? null : sendingOf(call);
 }
-export const signingHash = (chainId, contracts, wallet, ask) => ask.kind === "play" ? sessionOf(chainId, wallet, contracts, ask.expiresAt, ask.sessionPub).hash : executionHash(chainId, wallet, ownerExecution(ask.call, ask.before, ask.nonce));
+export const signingHash = (chainId, contracts, wallet, ask) => ask.kind === "play" ? sessionOf(chainId, wallet, contracts, ask.sessionFor, ask.expiresAt, ask.sessionPub).hash : executionHash(chainId, wallet, ownerExecution(ask.call, ask.before, ask.nonce));
 export const moveHash = (chainId, wallet, digest) => hash.computePoseidonHashOnElements([shortString.encodeShortString("cagecalls app move"), shortString.encodeShortString(chainId), wallet, `0x${digest.slice(0, 32)}`, `0x${digest.slice(32)}`]);
 export const digestOf = (secret) => Array.from(sha256(new TextEncoder().encode(secret)), (x) => x.toString(16).padStart(2, "0")).join("");

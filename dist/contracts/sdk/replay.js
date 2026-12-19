@@ -124,6 +124,8 @@ export function applyEvents(state, events, blockHashes) {
     }
     return state;
 }
+export const strikeRule = ({ open, tickets, free, struck }) => (!open ? "pool not open" : tickets < 1 ? "no tickets" : free < 1 ? "no alternate entry" : { left: !struck && free === 1 ? 0 : tickets - 1 });
+export const keepRule = ({ tickets, struck }) => (struck && tickets > 0 ? null : "nothing to keep");
 export const remainingOf = ({ prizes, deck }) => {
     const left = prizes.map(() => 0);
     for (const entry of deck)

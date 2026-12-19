@@ -6,7 +6,7 @@ import type { Deployment } from "./deployments.ts";
 import { type MigrationChain, type MoveRead } from "./migration.ts";
 import { PRE_CONFIRMED, type ChainRead } from "./chain.ts";
 import { type Sending } from "./send.ts";
-import { type Contracts } from "./session.ts";
+import { type Contracts, type SessionFor } from "./session.ts";
 export type Bytes = Uint8Array;
 export type Passkey = {
     create(o: {
@@ -54,6 +54,7 @@ export type AccountConfig = {
     storage: KeyValue;
     fetch?: typeof fetch;
     back?: string;
+    sessionFor?: SessionFor;
 } & ({
     passkey: Passkey;
     open?: Open;
@@ -73,6 +74,7 @@ export type Controller = {
 };
 export type Me = {
     address: string;
+    credentialId: string;
     publicKeyX: string;
     deployKeyX: string;
     salt: string;
@@ -107,7 +109,7 @@ export type Saved = {
     pending?: Pending;
     owner?: string;
 };
-export type AccountErrorCode = "storage" | "expired" | "unsent" | "reverted" | "odds_moved" | "timeout" | "outdated" | "swapped" | "not_address" | "not_wallet" | "own_wallet" | "unused_address" | "cut_address" | "not_held" | "wrong_wallet" | "other_passkey" | "recovering" | "not_back";
+export type AccountErrorCode = "storage" | "expired" | "unsent" | "reverted" | "odds_moved" | "timeout" | "outdated" | "swapped" | "not_address" | "not_wallet" | "own_wallet" | "unused_address" | "cut_address" | "not_held" | "wrong_wallet" | "other_passkey" | "recovering" | "not_back" | "not_allowed";
 export declare function until<T>(what: string, read: () => Promise<T>, ok: (v: T) => boolean, secs?: number, rest?: (_v: T) => number): Promise<T>;
 export declare const untilBlock: (chain: Pick<Chain, "getBlockNumber">, block: number) => Promise<number>;
 export declare const live: (s?: Session) => boolean;
