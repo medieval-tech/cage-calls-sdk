@@ -70,8 +70,8 @@ export function accountClient(c) {
         };
         if (ask.kind !== "create")
             return prove(challengeOf(signingHash(chainId, c.deployment, wallet, ask)), known?.credentialId);
-        const challenge = known?.challenge ?? (await api("POST", "/passkey/register/begin", {})).challenge, signed = serviceChallenge(challenge);
-        const r = await p.create({ challenge: signed, rpId: c.rpId }), made = { challenge, attestationObject: hexOf(r.attestationObject), createClientDataJSON: hexOf(r.clientDataJSON) };
+        const { challenge, email } = known?.challenge ? known : await api("POST", "/passkey/register/begin", {}), signed = serviceChallenge(challenge);
+        const r = await p.create({ challenge: signed, rpId: c.rpId, user: { id: crypto.getRandomValues(new Uint8Array(16)), name: email } }), made = { challenge, attestationObject: hexOf(r.attestationObject), createClientDataJSON: hexOf(r.clientDataJSON) };
         return ask.recover ? { ...made, proof: await prove(signed, createdCredential(r.attestationObject)) } : made;
     };
     const inTab = async (open, wallet, ask) => {
@@ -353,7 +353,7 @@ export function accountClient(c) {
         read, feed, store, act, bring, nextFaucetAt,
         sendCode: (email, league) => api("POST", "/auth/email-otp/send-verification-otp", { email, league }),
         signInWithCode: (email, otp) => api("POST", "/auth/sign-in/email-otp", { email, otp }),
-        signOut: () => api("POST", "/auth/sign-out", {}),
+        signOut: (everywhere = false) => api("POST", everywhere ? "/auth/revoke-sessions" : "/auth/sign-out", {}),
         async signInWithController(controller) {
             const { challenge } = await api("POST", "/auth/controller/challenge", {});
             await api("POST", "/auth/controller/sign-in", { controller: controller.address, challenge, signature: await controller.signMessage(signInTypedData(chainId, c.origin, controller.address, challenge)) });

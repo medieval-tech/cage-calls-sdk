@@ -12,6 +12,10 @@ export type Passkey = {
     create(o: {
         challenge: Bytes;
         rpId: string;
+        user: {
+            id: Bytes;
+            name: string;
+        };
     }): Promise<{
         attestationObject: Bytes;
         clientDataJSON: Bytes;
@@ -152,7 +156,7 @@ export declare function accountClient(c: AccountConfig): {
     nextFaucetAt: (player: string) => Promise<number>;
     sendCode: (email: string, league?: number | null) => Promise<any>;
     signInWithCode: (email: string, otp: string) => Promise<any>;
-    signOut: () => Promise<any>;
+    signOut: (everywhere?: boolean) => Promise<any>;
     signInWithController(controller: Controller): Promise<void>;
     providers: () => Promise<string[]>;
     proof: () => Promise<string>;

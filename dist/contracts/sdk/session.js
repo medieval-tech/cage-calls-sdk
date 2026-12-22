@@ -2,7 +2,7 @@ import { ec, hash, shortString } from "starknet";
 import { moveMethods } from "./migration.js";
 import { curatorMethods } from "./amma.js";
 import { webauthnSignerFelts } from "./passkey.js";
-export const SESSION_SECONDS = 30 * 86_400;
+export const SESSION_SECONDS = 7 * 86_400;
 const at = (to, ...methods) => methods.map((m) => [to, m]), approves = (d) => d.tokens.flatMap((token) => at(token, "approve"));
 const OPERATOR_METHODS = ["register_participant", "update_participant", "create_match", "open_picks", "close_picks", "propose_result", "finalize_result", "cancel_match", "open_pool", "withdraw_sponsor"];
 const METHODS = {
