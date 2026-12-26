@@ -30,7 +30,7 @@ export function steadyViews(fetcher) {
         throw new Error("the RPC kept answering from a pre-confirmed block older than one already read, or without saying which block it read");
     };
 }
-export const KEY_FILE = "~/.cache/cc-rebuild/alchemy.env";
+export const KEY_FILE = "~/.config/cagecalls/alchemy.env";
 export function rpcUrl(rpc, key) {
     if (!rpc.endsWith("/"))
         throw new Error(`a deployment's rpc is the endpoint without its key and ends in /: ${rpc}`);

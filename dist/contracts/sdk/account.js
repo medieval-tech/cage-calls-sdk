@@ -14,6 +14,10 @@ import { queueOf, settlePools, withSettles } from "./settles.js";
 import { SESSION_SECONDS, inSession, keyGuid, passkeyGuid, sessionMessage, sessionOf } from "./session.js";
 export const ESCAPE_STATUSES = ["none", "waiting", "ready", "expired"];
 export const escapeOf = (felts) => { const status = felts ? ESCAPE_STATUSES[Number(BigInt(felts.at(-1)))] : "none"; return { status, readyAt: status === "none" ? null : Number(BigInt(felts[0])) }; };
+export const playSigned = ({ priv, pub: sessionPub, sessionHash, expiresAt, cacheOwnerGuid, ownerSessionSignature }, sessionFor, execution) => {
+    const { r, s } = ec.starkCurve.sign(sessionMessage(execution, sessionHash, BigInt(cacheOwnerGuid)), priv);
+    return { sessionFor, expiresAt, sessionPub, cacheOwnerGuid, ownerSessionSignature, sig: { r: num.toHex(r), s: num.toHex(s) } };
+};
 const SRC6 = "0x2ceccef7f994940b3962a6c67e0ba4fcd37df7d131417c604f91e03caecc1cd", EXECUTED = hash.getSelectorFromName("TransactionExecuted"), GUARDIAN_DROPPED = hash.getSelectorFromName("GuardianEscapedGuid"), notOnChain = (e) => /contract not found/i.test(e.message);
 const fail = (code, message, action) => Object.assign(new Error(message), { code, action });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -83,7 +87,13 @@ export function accountClient(c) {
             throw fail("not_back", ask.kind === "move" ? "the move did not come back to the app; read the Controller's link to see what moved" : "the passkey step did not come back to the app; nothing was sent");
         return ask.kind === "move" ? null : (await api("POST", "/app/take", { code, secret, once })).answer;
     };
-    const onChain = (call, block = PRE_CONFIRMED) => c.chain.callContract(call, block);
+    let ran = { tx: "" };
+    const receipt = (tx, secs = 120) => until("the transaction", () => c.chain.getTransactionReceipt(tx), (r) => !!r?.execution_status, secs);
+    const onChain = async (call, block) => {
+        if (!block && ran.tx)
+            await (ran.seen ??= bounded(receipt(ran.tx, 3), 3).catch(() => { }));
+        return c.chain.callContract(call, block ?? PRE_CONFIRMED);
+    };
     const passkey = (owner, ask) => (c.passkey === "tab" ? inTab(c.open, owner?.address ?? null, ask) : here(c.passkey, owner?.address ?? null, ask, { challenge: null, credentialId: owner?.credentialId ?? null }));
     const created = (recover) => passkey(null, { kind: "create", recover });
     const passkeyOf = (x) => ({ origin: c.origin, rpId: c.rpId, publicKeyX: BigInt(`0x${x}`) }), ownerOf = (me) => passkeyOf(me.publicKeyX);
@@ -111,14 +121,16 @@ export function accountClient(c) {
     const newSession = async (secs, sessionFor) => { const priv = `0x${hexOf(ec.starkCurve.utils.randomPrivateKey())}`, pub = ec.starkCurve.getStarkKey(priv); return { priv, play: { kind: "play", sessionFor, sessionPub: pub, expiresAt: await inSeconds(secs) } }; };
     const keepSession = (me, s, priv, play, ownerSessionSignature) => s.keep({ owner: me.publicKeyX, session: { priv, pub: play.sessionPub, expiresAt: play.expiresAt, sessionHash: sessionOf(chainId, me.address, c.deployment, sessionFor, play.expiresAt, play.sessionPub).hash, cacheOwnerGuid: num.toHex(passkeyGuid(ownerOf(me))), ownerSessionSignature } });
     const receiptFallback = async (txHash) => {
-        const receipt = await until("the transaction", () => c.chain.getTransactionReceipt(txHash), (r) => r?.execution_status !== undefined, 120);
+        const r = await receipt(txHash);
         await feed.reread();
-        return receipt.execution_status === "SUCCEEDED" ? null : (receipt.revert_reason ?? txHash);
+        return r.execution_status === "SUCCEEDED" ? null : (r.revert_reason ?? txHash);
     };
     const mined = async (txHash) => {
         const pushed = await feed.ran(txHash), why = pushed ? pushed.failed : await receiptFallback(txHash);
         if (why !== null)
             throw fail(String(why).includes(ODDS_MOVED) ? "odds_moved" : "reverted", `the transaction reverted: ${why}`);
+        if (pushed)
+            ran = { tx: txHash };
     };
     const recovery = async (address) => escapeOf(await onChain({ contractAddress: address, entrypoint: "get_escape_and_status", calldata: [] }).catch((e) => { if (notOnChain(e))
         return null; throw e; }));
@@ -257,11 +269,9 @@ export function accountClient(c) {
             throw fail("outdated", "unlock play first; nothing was signed", name);
         if (!calls.every((x) => inSession(c.deployment, sessionFor, x)))
             throw fail("not_allowed", `not a ${sessionFor} session's call; nothing was signed`, name);
-        const terms = { sessionFor, expiresAt: session.expiresAt, sessionPub: session.pub, cacheOwnerGuid: session.cacheOwnerGuid, ownerSessionSignature: session.ownerSessionSignature };
-        const signed = (h) => { const sig = ec.starkCurve.sign(h, session.priv); return { ...terms, sig: { r: num.toHex(sig.r), s: num.toHex(sig.s) } }; };
         const [pool] = settlePools(calls, gacha), [block, line] = await Promise.all([latest(), pool ? queueOf((entrypoint, ...calldata) => ask(gacha, entrypoint, ...calldata), pool) : null]);
         const e = outsideExecution(pool && line ? withSettles(calls, gacha, pool, { block: Number(block.block_number), ...line }) : calls, Math.min(Number(block.timestamp) + PLAY_SECONDS, again ? again.before - 1 : Infinity), again?.nonce);
-        return { nonce: e.nonce, before: Number(e.executeBefore), body: { typedData: executionMessage(chainId, e), session: signed(sessionMessage(executionHash(chainId, me.address, e), session.sessionHash, BigInt(session.cacheOwnerGuid))) } };
+        return { nonce: e.nonce, before: Number(e.executeBefore), body: { typedData: executionMessage(chainId, e), session: playSigned(session, sessionFor, executionHash(chainId, me.address, e)) } };
     }
     async function relay(me, s, name, match, calls, sent) {
         let p = s.get().pending;
@@ -301,7 +311,7 @@ export function accountClient(c) {
     const ask = (contractAddress, entrypoint, ...calldata) => onChain({ contractAddress, entrypoint, calldata });
     const balanceOf = async (token, player) => u256(await ask(token, "balance_of", player));
     const holds = async (player, what) => ("token" in what ? (await balanceOf(what.token, player)) >= what.amount : BigInt((await ask(what.collection, "owner_of", ...limbs(what.tokenId).map(num.toHex)))[0]) === BigInt(player));
-    const nextFaucetAt = async (player) => Number(BigInt((await ask(c.deployment.calls, "next_faucet_at", player))[0]));
+    const nextFaucetAt = async (player) => Number((await ask(c.deployment.calls, "next_faucet_at", player))[0]);
     const ACTIONS = ["pick", "claim", "settleClaim", "strike", "keep", "link", "migrate", "faucet", "operate"];
     const isAction = (name) => ACTIONS.includes(name);
     async function act(me, s, name, match, calls, say) {
@@ -327,7 +337,7 @@ export function accountClient(c) {
         while (v.kept && !v.kept.delivered) {
             say("arriving");
             await untilBlock(c.chain, v.mintsAt - 1);
-            const before = v.ahead, left = Number(v.last - BigInt((await ask(gacha, "pool", hex(BigInt(match))))[4])), calls = !before ? [deliver(match, me.address)] : left > 0 ? settleAhead(match, left) : [];
+            const before = v.ahead, left = before && Number(v.last - BigInt((await ask(gacha, "pool", hex(BigInt(match))))[4])), calls = !before ? [deliver(match, me.address)] : left > 0 ? settleAhead(match, left) : [];
             if (calls.length) {
                 const p = await signedPlay(me, s, "prize", calls), { txHash, err } = await submit(me.address, p);
                 if (txHash)

@@ -93,6 +93,17 @@ export type Session = {
     cacheOwnerGuid: string;
     ownerSessionSignature: string[];
 };
+export declare const playSigned: ({ priv, pub: sessionPub, sessionHash, expiresAt, cacheOwnerGuid, ownerSessionSignature }: Session, sessionFor: SessionFor, execution: string) => {
+    sessionFor: "player" | "operator";
+    expiresAt: number;
+    sessionPub: string;
+    cacheOwnerGuid: string;
+    ownerSessionSignature: string[];
+    sig: {
+        r: string;
+        s: string;
+    };
+};
 export type Pending = {
     name: string;
     nonce: string;

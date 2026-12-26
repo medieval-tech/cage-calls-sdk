@@ -5,7 +5,7 @@ export declare const CHAIN_READS: readonly ["action", "balance_of", "get_escape_
 export type ChainRead = (typeof CHAIN_READS)[number];
 type Fetch = NonNullable<RpcProviderOptions["baseFetch"]>;
 export declare function steadyViews(fetcher?: Fetch): Fetch;
-export declare const KEY_FILE = "~/.cache/cc-rebuild/alchemy.env";
+export declare const KEY_FILE = "~/.config/cagecalls/alchemy.env";
 export declare function rpcUrl(rpc: string, key: string | undefined): string;
 export declare const chainReader: (nodeUrl: string, baseFetch?: Fetch) => RpcProvider;
 export {};
