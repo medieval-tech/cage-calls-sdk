@@ -15,6 +15,9 @@ export type Ask = {
     before: number;
     nonce: string;
 } | {
+    kind: "delete";
+    before: number;
+} | {
     kind: "move";
 };
 export type Signing = Exclude<Ask, {

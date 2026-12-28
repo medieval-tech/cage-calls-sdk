@@ -71,15 +71,8 @@ export type Replay = {
     cursor: bigint;
     queued: bigint;
     settled: bigint;
-    waitingForBlock: number | null;
 };
-/** Owned mutable accumulator; retain it between canonical event batches. */
 export declare function createReplay(pool: bigint): Replay;
-/**
- * Mutates and returns state. Supply only new, canonical, deduplicated events.
- * Empty batches resume pending actions when their sealed hashes become available.
- * On contradictory evidence discard the state; on a reorg rebuild from canonical history.
- */
 export declare function applyEvents(state: Replay, events: readonly PoolEvent[], blockHashes: ReadonlyMap<number, string>): Replay;
 export type Striker = {
     open: boolean;
@@ -92,7 +85,6 @@ export declare const strikeRule: ({ open, tickets, free, struck }: Striker) => "
 };
 export declare const keepRule: ({ tickets, struck }: Striker) => "nothing to keep" | null;
 export declare const remainingOf: ({ prizes, deck }: Replay) => number[];
-/** Full replay uses the same transition as incremental updates. */
 export declare function replay(events: readonly PoolEvent[], blockHashes: ReadonlyMap<number, string>, poolId: bigint): Replay;
 export type RawEvent = {
     from_address: string;
@@ -124,4 +116,5 @@ export declare function poolView(rows: readonly ChainEvent[], gacha: string, mat
     cursor: bigint;
     ahead: number;
     mintsAt: number;
+    waiting: Action[];
 };

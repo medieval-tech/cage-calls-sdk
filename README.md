@@ -41,7 +41,7 @@ const account = accountClient({
 
 The SDK never has a key sign what the service alone says: it works out every transaction and play-session hash from what you asked for, and signs the service's own challenges only in their one shape. Anything else throws with `code: "swapped"` and nothing is sent.
 
-`passkey.create({ challenge, rpId, user })` makes the passkey as `user`: a new random id every time, so it never overwrites another on the device, named by the player's email; it returns `{ attestationObject, clientDataJSON }` and `passkey.get({ challenge, rpId })` returns `{ credentialId, authenticatorData, clientDataJSON, signature }`, all as bytes, from a resident ES256 credential with user verification. `origin` and `rpId` are the CageCalls web address the passkey is bound to. When `passkey.get` also receives `credentialId`, offer only that passkey: the SDK names the wallet's own (`me.credentialId`) at every step it signs, and after a recovery's `create` the passkey just made, so the phone never offers another account's. Only a cancel from a signed-out device names none.
+`passkey.create({ challenge, rpId, user })` makes the passkey as `user`: a new random id every time, so it never overwrites another on the device, named by the player's email; it returns `{ attestationObject, clientDataJSON }` and `passkey.get({ challenge, rpId })` returns `{ credentialId, authenticatorData, clientDataJSON, signature }`, all as bytes, from a resident ES256 credential with user verification. `origin` and `rpId` are the CageCalls web address the passkey is bound to. When `passkey.get` also receives `credentialId`, offer only that passkey: the SDK names the wallet's own (`me.credentialId`) at every step it signs, and after a recovery's `create` the passkey just made, so the phone never offers another account's. Only a cancel from a signed-out device names none. Both must ask for the person to be verified (`userVerification: "required"`): the service refuses an answer that only shows a touch.
 
 Android gives an app its own origin, which the wallet refuses, so there the passkey step is done on the CageCalls site in a browser tab. Pass `passkey: "tab"` and `open` instead: `open(url)` opens `url` in a tab of a browser you name (a Custom Tab with that browser's package, so that no other app is offered the link) and resolves with the whole address the player came back on, or `null` when they came back without one. The app registers that address' scheme: `com.cagecallsmobile.amma://` on Sepolia, `xyz.medievaltech.amma://` on mainnet. A website of ours on another `cagecalls.io` host (the admin portal) does the same with `open` a popup, `back` its return address, one of `portals` in the deployment file (the service refuses another), and `fetch` sending the site's cookie (`credentials: "include"`); the service answers its origin's requests, preflight included. Every other call in this guide stays the same. `createPasskey`, `openSession`, `revokeSession`, `send`, `beginRecovery` and `cancelRecovery` each open one tab and need a signed-in player; playing opens none. A step that did not come back throws `not_back`: nothing was sent, ask again. On iOS keep the native passkey and give `open` too: the Controller's move always runs in the tab (section 6). `openAsk` and `answerAsk` are the site's half of that tab, not for an app.
 
@@ -57,6 +57,8 @@ if (!me) { await account.createPasskey(); me = (await account.wallet()).me!; }
 ```
 
 Social sign-in: `await account.socialSignInUrl(provider, back)` returns the provider's URL to open; the service redirects back to `back` with its session cookie. `account.providers()` lists the configured providers. `await account.proof()` returns a token that proves to our backend, for 120 s, that the signed-in player owns its wallet (`account/ACCOUNT.md`, `POST /proof`): send it with the one request it is for. `account.signOut()` ends this device's sign-in, `account.signOut(true)` every device's, for a lost phone.
+
+`await account.deleteAccount(me)` deletes the account after one passkey prompt (`me` is `null` for a player with no wallet, who needs a code sign-in from the last 10 minutes) and removes what the SDK kept on the device. Before you call it, show what is left in the wallet and offer to send it: nothing can move it afterwards. `/v1/nfts` misses the prize contracts whose row in a league's `prizeContracts` (`/v1/leagues`) has no `listed: true`: name them too. A refusal carries `error`, `"bad_signature"` or `"not_fresh"`, and nothing is deleted. In tab mode the site's page shows that list too. The wallet stays on chain, and the public player name and picture are not deleted with it.
 
 ## 3. The play session
 
@@ -100,16 +102,16 @@ A pick takes the match's one stake (`stakeAmount` from `/v1/matches`) and the lo
 await account.act(me, store, "pick", matchId, [tokenCalls(TOKEN).approve(LEAGUE, STAKE), leagueCalls(LEAGUE).pick(matchId, 0, STAKE, QUOTED)], say);
 ```
 
-Claim with the bonus roll: the claim records the roll; its result is known from the hash of the claim's block as soon as that block is sealed: the pick's row then carries it as `entropyHash` (show it then), and `settleClaim` credits the tickets 10 blocks later.
+`claim` takes one match or many and runs the whole claim: it sends `claim` for the picks not claimed yet, 8 a transaction, waits once for the bonus rolls (10 blocks, about 20 s), sends `settle_claim`, and returns once the tickets are credited, so they can be used. `ticketsKnown` gives a pick's tickets as soon as its roll is known, 4 to 5 s after the claim, and `undefined` before; call it each time the feed changes `/v1/picks`. `finished` holds the matches whose result pays the player's pick.
 
 ```ts
-await account.act(me, store, "claim", matchId, [leagueCalls(LEAGUE).claim(matchId)], say);
-const pick = await account.feed.until("/v1/picks", { player: me.address }, (picks) => picks.find((p) => p.matchId === matchId && !(p.claim.kind === "rollPending" && !p.claim.entropyHash)), 60);
-if (pick.claim.kind === "rollPending") {
-  const { entropyBlock: block, entropyHash } = pick.claim;
-  const won = ticketRoll(BigInt(pick.lockedAmount), rollRandom(CHAIN, LEAGUE, BigInt(matchId), me.address, BigInt(block), entropyHash!), match);
-  if ((await provider.getBlockNumber()) >= block + 10) await account.act(me, store, "settleClaim", matchId, [leagueCalls(LEAGUE).settleClaim(matchId, me.address)], say);
+const won = (await account.read("/v1/picks", { player: me.address })).filter((p) => p.claim.kind !== "settled" && finished.has(p.matchId)).map((p) => p.matchId);
+const claiming = account.claim(me, store, won);
+const tickets = await account.feed.until("/v1/picks", { player: me.address }, (picks) => ticketsKnown(SEPOLIA, picks.find((p) => p.matchId === matchId)!, match), 60);
+await claiming;
 ```
+
+It stores nothing: what is left to do is read from `/v1/picks`, so after a closed app or a lost answer call it again with the same matches and it goes on. The nonce comes from the calls and a 2-minute window, so the same claim sent again by another tab or device cannot run twice. It leaves the saved action alone: the player can pick or strike meanwhile. A match the League refuses does not stop the others: `claim` ends with that refusal once they are done, and `failed` on the error lists the matches it concerns.
 
 Strike, then reroll (the same call while a prize is in escrow) or keep. The prize drawn is known when the strike's block is sealed: the pool's events then carry that block's hash, and `poolView` draws from them, so call it again each time the feed changes `/v1/pool-events`. `escrow` and `kept` are `{ entry, line, prize }`: `prize` is what the winner gets (`tokens`: `value` is the amount; `nft`: `value` is the token ID; `mint`: `value` is the definition). `remaining` counts what is left of each line, without the prizes drawn by a strike not settled yet.
 

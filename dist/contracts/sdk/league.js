@@ -37,17 +37,8 @@ export function ticketRoll(locked, random, terms) {
     const { base, bonus, unit } = ticketsFor(locked, terms);
     return base + (uint(random) % unit < bonus ? 1n : 0n);
 }
-export function rollRandom(chain, league, match, player, block, blockHash) {
-    return BigInt(hash.computePoseidonHashOnElements([
-        shortString.encodeShortString("LEAGUE_TICKET"),
-        chain,
-        league,
-        match,
-        player,
-        block,
-        blockHash,
-    ]));
-}
+export const rollRandom = (chain, league, match, player, block, blockHash) => BigInt(hash.computePoseidonHashOnElements([shortString.encodeShortString("LEAGUE_TICKET"), chain, league, match, player, block, blockHash]));
+export const ticketsKnown = (d, { claim: c, matchId, player, lockedAmount }, terms) => c.kind === "settled" ? (c.result.kind === "won" ? BigInt(c.result.tickets) : 0n) : c.kind === "rollPending" && c.entropyHash ? ticketRoll(BigInt(lockedAmount), rollRandom(shortString.encodeShortString(d.chainId), d.league, BigInt(matchId), player, BigInt(c.entropyBlock), c.entropyHash), terms) : undefined;
 export class Felts {
     f;
     i;
@@ -67,7 +58,6 @@ export class Felts {
     int() { return Number(this.next()); }
     bool() { return this.next() === 1n; }
     list(read) { return Array.from({ length: this.int() }, read); }
-    /** A Cairo ByteArray: full 31-byte words, then the pending word and its length. */
     bytes() {
         const words = Number(this.next());
         let out = "";
@@ -121,7 +111,6 @@ export const parseParticipantSet = (event) => {
     const keys = new Felts(event.keys.slice(1));
     return { leagueId: Number(keys.next()), participantId: keys.u256(), ...parseParticipant(["0x0", ...event.data]) };
 };
-/** `ILeague.pick_of` answer. */
 export function parsePick(felts) {
     const r = new Felts(felts);
     if (r.next() !== 0n)

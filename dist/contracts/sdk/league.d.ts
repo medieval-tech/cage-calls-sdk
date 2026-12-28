@@ -1,3 +1,4 @@
+import type { PickRow } from "../../indexer/api.ts";
 export declare const hex: (n: string | number | bigint) => string;
 export declare const limbs: (value: bigint) => bigint[];
 export declare const u256: (felts: string[], i?: number) => bigint;
@@ -19,7 +20,11 @@ export declare function ticketsFor(locked: bigint, terms: TicketTerms): {
     unit: bigint;
 };
 export declare function ticketRoll(locked: bigint, random: bigint, terms: TicketTerms): bigint;
-export declare function rollRandom(chain: string, league: string, match: bigint, player: string, block: bigint, blockHash: string): bigint;
+export declare const rollRandom: (chain: string, league: string, match: bigint, player: string, block: bigint, blockHash: string) => bigint;
+export declare const ticketsKnown: (d: {
+    chainId: string;
+    league: string;
+}, { claim: c, matchId, player, lockedAmount }: PickRow, terms: TicketTerms) => bigint | undefined;
 export type Resolution = {
     kind: "outcome";
     index: number;
@@ -74,7 +79,6 @@ export declare class Felts {
     int(): number;
     bool(): boolean;
     list<T>(read: () => T): T[];
-    /** A Cairo ByteArray: full 31-byte words, then the pending word and its length. */
     bytes(): string;
     resolution(): Resolution;
     done(): void;
@@ -129,5 +133,4 @@ export type PickView = {
         result: ClaimResult;
     };
 };
-/** `ILeague.pick_of` answer. */
 export declare function parsePick(felts: readonly string[]): PickView | null;

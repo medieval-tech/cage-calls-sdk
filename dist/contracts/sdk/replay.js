@@ -12,15 +12,9 @@ function drawIndex(blockHash, pool, action, player, size) {
         drawn.set(key, random = BigInt(hash.computePoseidonHashOnElements([shortString.encodeShortString("CAGECALLS_GACHA"), ...seed])));
     return Number(random % BigInt(size));
 }
-/** Owned mutable accumulator; retain it between canonical event batches. */
 export function createReplay(pool) {
-    return { pool, created: false, winners: 0, prizes: [], deck: [], actions: [], settlements: [], players: new Map(), results: new Map(), cursor: 0n, queued: 0n, settled: 0n, waitingForBlock: null };
+    return { pool, created: false, winners: 0, prizes: [], deck: [], actions: [], settlements: [], players: new Map(), results: new Map(), cursor: 0n, queued: 0n, settled: 0n };
 }
-/**
- * Mutates and returns state. Supply only new, canonical, deduplicated events.
- * Empty batches resume pending actions when their sealed hashes become available.
- * On contradictory evidence discard the state; on a reorg rebuild from canonical history.
- */
 export function applyEvents(state, events, blockHashes) {
     const player = (key) => {
         key = hex(key);
@@ -82,7 +76,6 @@ export function applyEvents(state, events, blockHashes) {
         }
     }
     const { deck } = state;
-    state.waitingForBlock = null;
     while (state.cursor < state.queued) {
         const action = state.actions[Number(state.cursor)];
         const p = player(action.player);
@@ -90,10 +83,8 @@ export function applyEvents(state, events, blockHashes) {
             throw new Error("Action after keep");
         if (action.kind === "strike") {
             const blockHash = blockHashes.get(action.block);
-            if (blockHash === undefined) {
-                state.waitingForBlock = action.block;
+            if (blockHash === undefined)
                 break;
-            }
             const index = drawIndex(blockHash, state.pool, action.id, action.player, deck.length);
             const entry = deck[index];
             const last = deck.pop();
@@ -132,7 +123,6 @@ export const remainingOf = ({ prizes, deck }) => {
         left[lineOf(prizes, entry)]++;
     return left;
 };
-/** Full replay uses the same transition as incremental updates. */
 export function replay(events, blockHashes, poolId) {
     const state = applyEvents(createReplay(poolId), events, blockHashes);
     if (!state.created)
@@ -170,7 +160,7 @@ export function poolView(rows, gacha, match, player) {
     }
     const state = applyEvents(createReplay(pool), events, hashes), me = BigInt(player);
     const mine = state.actions.filter((a) => BigInt(a.player) === me), p = state.players.get(hex(me)), last = mine.at(-1)?.id ?? 0n;
-    const ahead = state.actions.filter((a) => a.id > state.settled && a.id <= last), mintsAt = Math.max(0, ...ahead.map((a) => (a.kind === "strike" ? a.block + SETTLE_BLOCKS : 0)));
+    const waiting = state.actions.filter((a) => a.id > state.settled), ahead = waiting.filter((a) => a.id <= last), mintsAt = Math.max(0, ...ahead.map((a) => (a.kind === "strike" ? a.block + SETTLE_BLOCKS : 0)));
     const at = (entry) => { const line = lineOf(state.prizes, entry); return { entry, line, prize: state.prizes[line] }; };
-    return { tickets: p?.tickets ?? 0, remaining: remainingOf(state), escrow: p?.escrow ? at(p.escrow) : null, kept: p?.kept ? { ...at(p.kept), delivered: p.delivered, tokenId: p.tokenId } : null, count: mine.length, last, cursor: state.cursor, ahead: ahead.length, mintsAt };
+    return { tickets: p?.tickets ?? 0, remaining: remainingOf(state), escrow: p?.escrow ? at(p.escrow) : null, kept: p?.kept ? { ...at(p.kept), delivered: p.delivered, tokenId: p.tokenId } : null, count: mine.length, last, cursor: state.cursor, ahead: ahead.length, mintsAt, waiting };
 }

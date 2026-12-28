@@ -93,6 +93,7 @@ export type Session = {
     cacheOwnerGuid: string;
     ownerSessionSignature: string[];
 };
+export declare const claimsKey: (address: string) => string;
 export declare const playSigned: ({ priv, pub: sessionPub, sessionHash, expiresAt, cacheOwnerGuid, ownerSessionSignature }: Session, sessionFor: SessionFor, execution: string) => {
     sessionFor: "player" | "operator";
     expiresAt: number;
@@ -152,12 +153,18 @@ export declare function accountClient(c: AccountConfig): {
         get: () => Saved;
         keep: (patch: Partial<Saved>) => Promise<void>;
         clearPending: (nonce: string) => Promise<void>;
-    }, name: "claim" | "strike" | "keep" | "link" | "faucet" | "pick" | "settleClaim" | "migrate" | "operate", match: MatchId, calls: Call[], say: (status: string, event?: {
-        action: "claim" | "strike" | "keep" | "link" | "faucet" | "pick" | "settleClaim" | "migrate" | "operate";
+    }, name: "strike" | "keep" | "link" | "faucet" | "pick" | "migrate" | "operate", match: MatchId, calls: Call[], say: (status: string, event?: {
+        action: "strike" | "keep" | "link" | "faucet" | "pick" | "migrate" | "operate";
         stage: "sending" | "confirming" | "done";
-        again?: "claim" | "strike" | "keep" | "link" | "faucet" | "pick" | "settleClaim" | "migrate" | "operate";
+        again?: "strike" | "keep" | "link" | "faucet" | "pick" | "migrate" | "operate";
         txHash?: string;
     }) => void) => Promise<boolean>;
+    claim: (me: Me, s: {
+        mine: () => boolean;
+        get: () => Saved;
+        keep: (patch: Partial<Saved>) => Promise<void>;
+        clearPending: (nonce: string) => Promise<void>;
+    }, matches: MatchId[]) => Promise<void>;
     bring: (me: Me, s: {
         mine: () => boolean;
         get: () => Saved;
@@ -168,6 +175,7 @@ export declare function accountClient(c: AccountConfig): {
     sendCode: (email: string, league?: number | null) => Promise<any>;
     signInWithCode: (email: string, otp: string) => Promise<any>;
     signOut: (everywhere?: boolean) => Promise<any>;
+    deleteAccount(me: Me | null): Promise<void>;
     signInWithController(controller: Controller): Promise<void>;
     providers: () => Promise<string[]>;
     proof: () => Promise<string>;

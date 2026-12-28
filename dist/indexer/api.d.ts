@@ -13,6 +13,7 @@ export type League = LeagueView & {
     prizeContracts: {
         contract: Address;
         allowed: boolean;
+        listed: boolean;
     }[];
 };
 export type Match = {
