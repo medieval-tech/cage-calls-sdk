@@ -428,12 +428,16 @@ export function accountClient(c) {
         signInWithCode: (email, otp) => api("POST", "/auth/sign-in/email-otp", { email, otp }),
         signOut: (everywhere = false) => api("POST", everywhere ? "/auth/revoke-sessions" : "/auth/sign-out", {}),
         async deleteAccount(me) {
-            const before = me ? await inSeconds(OWNER_SECONDS) : 0;
-            await api("POST", "/delete", me ? { before, assertion: await passkey(me, { kind: "delete", before }) } : {}).catch(async (e) => { if (e.status < 500 || (await wallet()).signedIn)
-                throw e; });
+            const before = me ? await inSeconds(OWNER_SECONDS) : 0, body = me ? { before, assertion: await passkey(me, { kind: "delete", before }), wallet: me } : {}, post = () => api("POST", "/delete", body);
+            const answer = await post().catch(async (e) => { if (e.status < 500 || (!me && (await wallet()).signedIn))
+                throw e; return me ? until("the deletion", () => post().catch((x) => { if (x.status < 500)
+                return x; throw x; }), () => true, 30) : { receipt: null }; });
+            if (answer instanceof Error)
+                throw answer;
             if (me)
                 for (const k of [`cagecalls:${walletKey(me)}`, claimsKey(me.address), ...(await c.storage.keys(sendsOf(me)))])
                     await c.storage.remove(k);
+            return answer.receipt;
         },
         async signInWithController(controller) {
             const { challenge } = await api("POST", "/auth/controller/challenge", {});

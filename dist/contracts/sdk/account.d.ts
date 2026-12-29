@@ -175,7 +175,7 @@ export declare function accountClient(c: AccountConfig): {
     sendCode: (email: string, league?: number | null) => Promise<any>;
     signInWithCode: (email: string, otp: string) => Promise<any>;
     signOut: (everywhere?: boolean) => Promise<any>;
-    deleteAccount(me: Me | null): Promise<void>;
+    deleteAccount(me: Me | null): Promise<string | null>;
     signInWithController(controller: Controller): Promise<void>;
     providers: () => Promise<string[]>;
     proof: () => Promise<string>;
