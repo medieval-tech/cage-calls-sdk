@@ -1,5 +1,6 @@
 import { OutsideExecutionTypesV2, ec, hash, shortString, typedData } from "starknet";
-const ANY_CALLER = "0x414e595f43414c4c4552", randomNonce = () => `0x${Array.from(ec.starkCurve.utils.randomPrivateKey(), (x) => x.toString(16).padStart(2, "0")).join("").replace(/^0+/, "")}`;
+import { hexOf } from "./passkey.js";
+const ANY_CALLER = "0x414e595f43414c4c4552", randomNonce = () => `0x${hexOf(ec.starkCurve.utils.randomPrivateKey()).replace(/^0+/, "")}`;
 export const OWNER_SECONDS = 300, PLAY_SECONDS = 120;
 export const executionMessage = (chainId, e) => ({
     types: OutsideExecutionTypesV2, primaryType: "OutsideExecution",

@@ -6,6 +6,7 @@ export type Call = {
     selector: string;
     calldata: string[];
 };
+export declare const selector: (name: string) => bigint;
 export declare const call: (to: string, entrypoint: string, args: (number | bigint | string)[]) => Call;
 export declare const entrypointOf: (c: Call) => string;
 type Match = MatchId | bigint;

@@ -58,7 +58,7 @@ if (!me) { await account.createPasskey(); me = (await account.wallet()).me!; }
 
 Social sign-in: `await account.socialSignInUrl(provider, back)` returns the provider's URL to open; the service redirects back to `back` with its session cookie. `account.providers()` lists the configured providers. `await account.proof()` returns a token that proves to our backend, for 120 s, that the signed-in player owns its wallet (`account/ACCOUNT.md`, `POST /proof`): send it with the one request it is for. `account.signOut()` ends this device's sign-in, `account.signOut(true)` every device's, for a lost phone.
 
-`await account.deleteAccount(me)` deletes the account after one passkey prompt (`me` is `null` for a player with no wallet, who needs a code sign-in from the last 10 minutes) and removes what the SDK kept on the device. Before you call it, show what is left in the wallet and offer to send it: nothing can move it afterwards. `/v1/nfts` misses the prize contracts whose row in a league's `prizeContracts` (`/v1/leagues`) has no `listed: true`: name them too. It returns a receipt, a token valid 24 h that proves to our backend that this wallet's account was deleted, or `null` for a player with no wallet; it is not a `proof()`, and neither passes for the other. If the answer is lost, the SDK asks again for up to 30 s with no second prompt, then throws `code: "timeout"`: the account may be deleted, so call it again with the same `me` while the app still has it. A refusal carries `error`, `"bad_signature"` or `"not_fresh"`, and nothing is deleted. In tab mode the site's page shows that list too. The wallet stays on chain, and the public player name and picture are deleted by the backend, not by this call.
+`await account.deleteAccount(me)` deletes the account after one passkey prompt (`me` is `null` for a player with no wallet, who needs a code sign-in from the last 10 minutes) and removes what the SDK kept on the device. Before you call it, show what is left in the wallet and offer to send it: nothing can move it afterwards. `/v1/nfts` misses the prize contracts whose row in a league's `prizeContracts` (`/v1/leagues`) has no `listed: true`: name them too. It returns a receipt, a token valid 24 h that proves to our backend that this wallet's account was deleted (send it as the bearer of `DELETE <backend>/profiles/<wallet>`: 204 is done, 400 and 401 are final, after anything else send the same one again), or `null` for a player with no wallet; it is not a `proof()`, and neither passes for the other. If the answer is lost, the SDK asks again for up to 30 s with no second prompt, then throws `code: "timeout"`: the account may be deleted, so call it again with the same `me` while the app still has it. A refusal carries `error`, `"bad_signature"` or `"not_fresh"`, and nothing is deleted. In tab mode the site's page shows that list too. The wallet stays on chain, and the public player name and picture are deleted by the backend, not by this call.
 
 ## 3. The play session
 
@@ -113,17 +113,32 @@ await claiming;
 
 It stores nothing: what is left to do is read from `/v1/picks`, so after a closed app or a lost answer call it again with the same matches and it goes on. The nonce comes from the calls and a 2-minute window, so the same claim sent again by another tab or device cannot run twice. It leaves the saved action alone: the player can pick or strike meanwhile. A match the League refuses does not stop the others: `claim` ends with that refusal once they are done, and `failed` on the error lists the matches it concerns.
 
-Strike, then reroll (the same call while a prize is in escrow) or keep. The prize drawn is known when the strike's block is sealed: the pool's events then carry that block's hash, and `poolView` draws from them, so call it again each time the feed changes `/v1/pool-events`. `escrow` and `kept` are `{ entry, line, prize }`: `prize` is what the winner gets (`tokens`: `value` is the amount; `nft`: `value` is the token ID; `mint`: `value` is the definition). `remaining` counts what is left of each line, without the prizes drawn by a strike not settled yet.
+Strike, then reroll (another `strike` while a prize is in `escrow`) or `keep`. Starting from a fresh pool for this player, this example rerolls once if a spare ticket and another free entry are left. The last ticket or the last free entry keeps the prize automatically, so it sends `keep` only when a prize is still in `escrow`.
+
+After each action, wait for `poolView` to include it in `count` and for `cursor` to reach `last`: a strike needs its block hash before `poolView` can show the draw. Before rerolling, read `remaining` from `/v1/pools` once its `queued` reaches `last`. That count already excludes entries reserved by other players' strikes waiting for a block hash, whereas `poolView.remaining` only deducts prizes once drawn. Both `escrow` and `kept` carry `entry`, `line` and `prize`, where `prize.value` is the amount for `tokens`, the token ID for `nft` or the definition for `mint`.
 
 ```ts
-await account.act(me, store, "strike", matchId, [gachaCalls(GACHA).strike(matchId)], say);
+const player = me, pool = gachaCalls(GACHA);
+const play = async (action: "strike" | "keep", count: number) => {
+  const build = pool[action];
+  const sent = await account.act(player, store, action, matchId, [build(matchId)], say);
+  if (!sent) throw new Error("An earlier action finished. Check the pool before continuing.");
+  return account.feed.until("/v1/pool-events", { match: matchId }, (events) => {
+    const view = poolView(events, GACHA, matchId, player.address);
+    return view.count >= count && view.cursor >= view.last ? view : undefined;
+  }, 20);
+};
+let view = await play("strike", 1);
+if (view.escrow && view.tickets > 0) {
+  const free = await account.feed.until("/v1/pools", {}, (pools) =>
+    pools.find((p) => p.matchId === matchId && BigInt(p.queued) >= view.last)?.remaining, 20);
+  if (free > 0) view = await play("strike", view.count + 1);
+}
+if (view.escrow) await play("keep", view.count + 1);
 await account.bring(me, store, matchId, (state) => {});
-const view = await account.feed.until("/v1/pool-events", { match: matchId }, (events) => poolView(events, GACHA, matchId, me.address), 20);
-if (view.escrow) await account.act(me, store, "strike", matchId, [gachaCalls(GACHA).strike(matchId)], say);
-await account.act(me, store, "keep", matchId, [gachaCalls(GACHA).keep(matchId)], say);
 ```
 
-The app brings the prize by itself, with no tap: after each strike and keep, and for every pool of `/v1/tickets` where the player kept a prize not delivered yet when they come back, call `account.bring(me, store, matchId, (state) => …)`. It says `drawing` until the draw is known and `arriving` once a prize is kept, waits for the first block in which the player's last action can settle (10 blocks after a strike), settles up to that action and no further, and returns once the prize is in the wallet; it returns at once when the player kept nothing. A stranger, or another device, that settles first is no error. When the prize contract refused the delivery it asks for it once more, then throws: the prize stays the winner's and the next call tries again. Run one at a time for a pool, and only while play is unlocked; it signs with the play session and never disturbs an action saved on the device. Never show a block count: the prize is the player's as soon as it is drawn and kept.
+Call `account.bring` after the last action to deliver the prize without another tap. When the player returns, call it for each pool in `/v1/tickets` where a kept prize is not delivered yet. It says `drawing` until the draw is known and `arriving` once a prize is kept, waits for the first block in which the player's last action can settle (10 blocks after a strike), settles up to that action and no further, and returns once the prize is in the wallet; it returns at once when the player kept nothing. A stranger, or another device, that settles first is no error. When the prize contract refused the delivery it asks for it once more, then throws: the prize stays the winner's and the next call tries again. Run one at a time for a pool, and only while play is unlocked; it signs with the play session and never disturbs an action saved on the device. Never show a block count: the prize is the player's as soon as it is drawn and kept.
 
 ### Send a token or a relic
 

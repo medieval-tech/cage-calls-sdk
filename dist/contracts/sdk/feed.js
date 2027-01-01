@@ -25,9 +25,10 @@ export function applied(query, data, { route, of, key, rows }) {
 }
 export function readFeed(base, fetcher) {
     const ask = answers(base, fetcher), entries = new Map(), told = new Set(), recent = [];
-    let ws, up = false, holders = 0, failures = 0, retry, beats, silent;
+    let generation = 0, ws, up = false, holders = 0, failures = 0, retry, beats, silent;
     const last = () => recent.at(-1)?.version ?? 0;
     const tell = (e) => [...e.listeners].forEach((l) => l());
+    const cancel = (e) => { clearTimeout(e.due); e.due = undefined; };
     const again = (e, ms) => { e.due ??= setTimeout(() => { e.due = undefined; if (e.listeners.size)
         void load(e);
     else if (entries.get(keyOf(e.path, e.query)) === e)
@@ -65,7 +66,10 @@ export function readFeed(base, fetcher) {
         }
         return first;
     };
-    const load = (e) => e.reading ??= answer(e.path, e.query).then(({ data, version }) => {
+    const load = (e) => e.reading ??= read(e);
+    const read = (e, series = generation) => answer(e.path, e.query).then(({ data, version }) => {
+        if (series !== generation)
+            return;
         e.fails = 0;
         if (version >= e.version || e.path === DERIVED) {
             e.shown = { data };
@@ -77,17 +81,23 @@ export function readFeed(base, fetcher) {
             again(e, READ_CACHE_SECONDS * 1000);
         tell(e);
     }, (error) => {
+        if (series !== generation)
+            return;
         if (e.fails++) {
             e.shown = { data: e.shown.data, error };
             tell(e);
         }
         again(e, Math.min(30_000, 1_000 * 2 ** (e.fails - 1)));
-    }).finally(() => { e.reading = undefined; });
+    }).finally(() => { if (series === generation)
+        e.reading = undefined; });
     const heard = (m) => {
         if (m.version < last()) {
+            generation++;
             recent.length = 0;
             for (const e of entries.values()) {
                 e.version = 0;
+                e.reading = undefined;
+                cancel(e);
                 again(e, Math.random() * 1000);
             }
         }
@@ -149,10 +159,7 @@ export function readFeed(base, fetcher) {
             clearTimeout(retry);
             if (ws)
                 drop(ws, 0);
-            for (const e of entries.values()) {
-                clearTimeout(e.due);
-                e.due = undefined;
-            }
+            entries.forEach(cancel);
             entries.clear();
         };
     };
@@ -176,7 +183,7 @@ export function readFeed(base, fetcher) {
                 void load(e);
             return () => { e.listeners.delete(listener); leave(); };
         },
-        async reread(path, query) { await Promise.all([...entries.values()].filter((e) => e.listeners.size && (!path || e === entryOf(path, query))).map((e) => { clearTimeout(e.due); e.due = undefined; return load(e); })); },
+        async reread(path, query) { await Promise.all([...entries.values()].filter((e) => e.listeners.size && (!path || e === entryOf(path, query))).map((e) => { cancel(e); return load(e); })); },
         until: (path, query, read, seconds) => new Promise((yes, no) => {
             let leave, over = false;
             const end = (f) => { if (over)

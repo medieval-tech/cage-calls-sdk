@@ -1,11 +1,12 @@
 import { CallData, byteArray, hash, shortString } from "starknet";
-import { limbs } from "./league.js";
+import { hex, limbs } from "./league.js";
 import { PRIZE_KINDS } from "./replay.js";
+export const selector = (name) => BigInt(hash.getSelectorFromName(name));
 const names = new Map();
 export const call = (to, entrypoint, args) => {
     const selector = hash.getSelectorFromName(entrypoint);
     names.set(selector, entrypoint);
-    return { to, selector, calldata: args.map((a) => `0x${BigInt(a).toString(16)}`) };
+    return { to, selector, calldata: args.map(hex) };
 };
 export const entrypointOf = (c) => names.get(c.selector) ?? (() => { throw new Error(`no builder made selector ${c.selector}`); })();
 export const MAX_CALLS = 8;

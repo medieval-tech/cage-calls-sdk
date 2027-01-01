@@ -7,7 +7,7 @@ import { type MigrationChain, type MoveRead } from "./migration.ts";
 import { PRE_CONFIRMED, type ChainRead } from "./chain.ts";
 import { type Sending } from "./send.ts";
 import { type Contracts, type SessionFor } from "./session.ts";
-export type Bytes = Uint8Array;
+type Bytes = Uint8Array;
 export type Passkey = {
     create(o: {
         challenge: Bytes;
@@ -120,7 +120,7 @@ export type UnconfirmedSend = {
     before: number;
     body?: unknown;
 };
-export type Saved = {
+type Saved = {
     session?: Session;
     pending?: Pending;
     owner?: string;
@@ -144,12 +144,14 @@ export declare function accountClient(c: AccountConfig): {
     };
     store: (me: Me) => Promise<{
         mine: () => boolean;
+        refresh: () => Promise<void>;
         get: () => Saved;
         keep: (patch: Partial<Saved>) => Promise<void>;
         clearPending: (nonce: string) => Promise<void>;
     }>;
     act: (me: Me, s: {
         mine: () => boolean;
+        refresh: () => Promise<void>;
         get: () => Saved;
         keep: (patch: Partial<Saved>) => Promise<void>;
         clearPending: (nonce: string) => Promise<void>;
@@ -161,12 +163,14 @@ export declare function accountClient(c: AccountConfig): {
     }) => void) => Promise<boolean>;
     claim: (me: Me, s: {
         mine: () => boolean;
+        refresh: () => Promise<void>;
         get: () => Saved;
         keep: (patch: Partial<Saved>) => Promise<void>;
         clearPending: (nonce: string) => Promise<void>;
     }, matches: MatchId[]) => Promise<void>;
     bring: (me: Me, s: {
         mine: () => boolean;
+        refresh: () => Promise<void>;
         get: () => Saved;
         keep: (patch: Partial<Saved>) => Promise<void>;
         clearPending: (nonce: string) => Promise<void>;
@@ -187,18 +191,21 @@ export declare function accountClient(c: AccountConfig): {
     createPasskey: () => Promise<any>;
     openSession(me: Me, s: {
         mine: () => boolean;
+        refresh: () => Promise<void>;
         get: () => Saved;
         keep: (patch: Partial<Saved>) => Promise<void>;
         clearPending: (nonce: string) => Promise<void>;
     }): Promise<void>;
     signLink(me: Me, s: {
         mine: () => boolean;
+        refresh: () => Promise<void>;
         get: () => Saved;
         keep: (patch: Partial<Saved>) => Promise<void>;
         clearPending: (nonce: string) => Promise<void>;
     }, controller: Controller): Promise<string[]>;
     revokeSession(me: Me, s: {
         mine: () => boolean;
+        refresh: () => Promise<void>;
         get: () => Saved;
         keep: (patch: Partial<Saved>) => Promise<void>;
         clearPending: (nonce: string) => Promise<void>;
@@ -223,3 +230,4 @@ export type Account = ReturnType<typeof accountClient>;
 export type AccountStore = Awaited<ReturnType<Account["store"]>>;
 export type ActionName = Parameters<Account["act"]>[2];
 export type ActionEvent = NonNullable<Parameters<Parameters<Account["act"]>[5]>[1]>;
+export {};

@@ -3,7 +3,7 @@ export { AMMA_LEAGUE, RARITIES, ammaMix, ammaOutcomes, ammaPrizes, leagueOf, reg
 export { MAX_CALLS, MAX_PRIZE_LINES, entrypointOf, gachaCalls, leagueCalls, nftCalls, reveal, tokenCalls } from "./calls.js";
 export { CALLS_DECIMALS, FAUCET_AMOUNT, faucet } from "./faucet.js";
 export { SEPOLIA } from "./deployments.js";
-export { VIRTUAL_UNIT, matchIdOf, parseMatch, parseParticipant, parseParticipantSet, parsePick, quote, seedAmounts, ticketsFor, ticketsKnown } from "./league.js";
+export { VIRTUAL_UNIT, matchIdOf, parseMatch, parseParticipant, parseParticipantSet, parsePick, quote, seedAmounts, sideFull, ticketRoll, ticketsFor, ticketsKnown } from "./league.js";
 export { CAGECALLS_LOOK, leagueDetails, leagueLook } from "./details.js";
 export { consentText, controllerMessages, migrationCalls, moveCalls, signInTypedData, waiting } from "./migration.js";
 export { ReadError, ingester, readClient } from "./read.js";

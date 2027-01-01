@@ -1,4 +1,6 @@
-import { ec, hash, shortString } from "starknet";
+import { ec, shortString } from "starknet";
+import { hex } from "./league.js";
+import { selector } from "./calls.js";
 import { moveMethods } from "./migration.js";
 import { curatorMethods } from "./amma.js";
 import { webauthnSignerFelts } from "./passkey.js";
@@ -10,7 +12,7 @@ const METHODS = {
     operator: (d) => [...approves(d), ...at(d.league, ...OPERATOR_METHODS), ...curatorMethods(d)],
 };
 export const SESSION_KINDS = Object.keys(METHODS);
-const { poseidonHash, poseidonHashMany } = ec.starkCurve, selector = (name) => BigInt(hash.getSelectorFromName(name)), short = (t) => BigInt(shortString.encodeShortString(t)), hex = (v) => `0x${v.toString(16)}`;
+const { poseidonHash, poseidonHashMany } = ec.starkCurve, short = (t) => BigInt(shortString.encodeShortString(t));
 const SESSION_TYPE = selector('"Session"("Expires At":"timestamp","Allowed Methods":"merkletree","Metadata":"string","Session Key":"felt")'), METHOD_TYPE = selector('"Allowed Method"("Contract Address":"ContractAddress","selector":"selector")');
 const DOMAIN_TYPE = selector('"StarknetDomain"("name":"shortstring","version":"shortstring","chainId":"shortstring","revision":"shortstring")');
 const pair = (a, b) => (b === undefined ? a : a < b ? poseidonHash(a, b) : poseidonHash(b, a));

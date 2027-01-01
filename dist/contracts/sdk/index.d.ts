@@ -3,7 +3,7 @@ export { AMMA_LEAGUE, RARITIES, ammaMix, ammaOutcomes, ammaPrizes, leagueOf, reg
 export { MAX_CALLS, MAX_PRIZE_LINES, entrypointOf, gachaCalls, leagueCalls, nftCalls, reveal, tokenCalls, type Call, type MatchTerms, type Outcome } from "./calls.ts";
 export { CALLS_DECIMALS, FAUCET_AMOUNT, faucet } from "./faucet.ts";
 export { SEPOLIA, type Deployment } from "./deployments.ts";
-export { VIRTUAL_UNIT, matchIdOf, parseMatch, parseParticipant, parseParticipantSet, parsePick, quote, seedAmounts, ticketsFor, ticketsKnown } from "./league.ts";
+export { VIRTUAL_UNIT, matchIdOf, parseMatch, parseParticipant, parseParticipantSet, parsePick, quote, seedAmounts, sideFull, ticketRoll, ticketsFor, ticketsKnown } from "./league.ts";
 export type { AllowedToken, ClaimResult, LeagueView, MatchStatus, MatchSummary, ParticipantEntry, ParticipantView, PickView, Resolution } from "./league.ts";
 export { CAGECALLS_LOOK, leagueDetails, leagueLook, type LeagueLook, type Noun } from "./details.ts";
 export { consentText, controllerMessages, migrationCalls, moveCalls, signInTypedData, waiting, type MigrationChain, type MigrationDeployment } from "./migration.ts";

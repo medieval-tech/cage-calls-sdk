@@ -31,7 +31,7 @@ export const ammaOutcomes = (a, b) => [a, b].map((fighter) => ({ ...fighter, see
 export function registeredDefinitionId(legacy, rarity) {
     return BigInt(hash.computePoseidonHashOnElements([...limbs(legacy), rarity]));
 }
-export const METADATA = {
+const METADATA = {
     seasonId: "u256", fightId: "u256", fighterId: "u256", opponentId: "u256", sponsor: "text", relicIndex: "int", fightTimestamp: "int",
     mediaUri: "text", mediaType: "int", category: "int", moveType: "text", moveName: "text", tags: "u256",
     intent: "int", effectVector: "int", targetZone: "int", power: "int", speed: "int", control: "int", risk: "int", complexity: "int", versatility: "int",

@@ -1,6 +1,8 @@
 import { hash, shortString } from "starknet";
 export const hex = (n) => `0x${BigInt(n).toString(16)}`;
 export const limbs = (value) => [value & ((1n << 128n) - 1n), value >> 128n];
+export const pair = (n) => limbs(BigInt(n)).map(hex);
+export const bytesOf = (h) => Uint8Array.from(h.match(/../g) ?? [], (x) => parseInt(x, 16));
 export const u256 = (felts, i = 0) => BigInt(felts[i]) + (BigInt(felts[i + 1]) << 128n);
 export const LEAGUE_SPAN = 1n << 32n;
 export const matchIdOf = (league, number) => `${BigInt(league) * LEAGUE_SPAN + BigInt(number)}`;
@@ -12,7 +14,7 @@ function uint(value) {
         throw new RangeError("u256 overflow");
     return value;
 }
-export const MAX_OUTCOMES = 32;
+const MAX_OUTCOMES = 32;
 export function seedAmounts(funding, weights) {
     uint(funding);
     if (funding === 0n || weights.length < 2 || weights.length > MAX_OUTCOMES || weights.some((w) => w < 1n || w > 0xffffffffn))
@@ -59,18 +61,18 @@ export class Felts {
     bool() { return this.next() === 1n; }
     list(read) { return Array.from({ length: this.int() }, read); }
     bytes() {
-        const words = Number(this.next());
+        const words = this.int();
         let out = "";
         for (let w = 0; w < words; w++)
             out += this.next().toString(16).padStart(62, "0");
         const pending = this.next();
-        const length = Number(this.next());
+        const length = this.int();
         if (length > 0)
             out += pending.toString(16).padStart(length * 2, "0");
-        return new TextDecoder().decode(Uint8Array.from(out.match(/../g) ?? [], (h) => parseInt(h, 16)));
+        return new TextDecoder().decode(bytesOf(out));
     }
     resolution() {
-        return this.next() === 0n ? { kind: "outcome", index: Number(this.next()) } : { kind: "void", reason: this.next() };
+        return this.next() === 0n ? { kind: "outcome", index: this.int() } : { kind: "void", reason: this.next() };
     }
     done() {
         if (this.i !== this.f.length)
@@ -109,23 +111,23 @@ export function parseParticipant(felts) {
 }
 export const parseParticipantSet = (event) => {
     const keys = new Felts(event.keys.slice(1));
-    return { leagueId: Number(keys.next()), participantId: keys.u256(), ...parseParticipant(["0x0", ...event.data]) };
+    return { leagueId: keys.int(), participantId: keys.u256(), ...parseParticipant(["0x0", ...event.data]) };
 };
 export function parsePick(felts) {
     const r = new Felts(felts);
     if (r.next() !== 0n)
         return null;
-    const outcomeIndex = Number(r.next());
+    const outcomeIndex = r.int();
     const stakeAmount = r.u256(), lockedAmount = r.u256();
-    const tag = Number(r.next());
+    const tag = r.int();
     let claim;
     if (tag === 0)
         claim = { kind: "unclaimed" };
     else if (tag === 1)
-        claim = { kind: "rollPending", entropyBlock: Number(r.next()) };
+        claim = { kind: "rollPending", entropyBlock: r.int() };
     else {
-        const result = Number(r.next());
-        claim = { kind: "settled", result: result === 0 ? { kind: "won", amount: r.u256(), tickets: Number(r.next()) } : result === 1 ? { kind: "refunded", amount: r.u256() } : { kind: "lost" } };
+        const result = r.int();
+        claim = { kind: "settled", result: result === 0 ? { kind: "won", amount: r.u256(), tickets: r.int() } : result === 1 ? { kind: "refunded", amount: r.u256() } : { kind: "lost" } };
     }
     r.done();
     return { outcomeIndex, stakeAmount, lockedAmount, claim };

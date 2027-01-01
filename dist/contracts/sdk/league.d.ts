@@ -1,16 +1,17 @@
 import type { PickRow } from "../../indexer/api.ts";
 export declare const hex: (n: string | number | bigint) => string;
 export declare const limbs: (value: bigint) => bigint[];
+export declare const pair: (n: string | number | bigint) => string[];
+export declare const bytesOf: (h: string) => Uint8Array<ArrayBuffer>;
 export declare const u256: (felts: string[], i?: number) => bigint;
 export declare const LEAGUE_SPAN: bigint;
 export declare const matchIdOf: (league: number, number: number) => `${bigint}`;
 export declare const VIRTUAL_UNIT: bigint;
 export declare const ODDS_MOVED = "odds moved";
-export declare const MAX_OUTCOMES = 32;
 export declare function seedAmounts(funding: bigint, weights: readonly bigint[]): bigint[];
 export declare const quote: (stake: bigint, numerator: bigint, denominator: bigint) => bigint;
 export declare const sideFull: (stake: bigint, numerator: bigint, denominator: bigint, liability: bigint) => boolean;
-export type TicketTerms = {
+type TicketTerms = {
     stakeAmount: bigint | string;
     ticketCap: number;
 };
@@ -134,3 +135,4 @@ export type PickView = {
     };
 };
 export declare function parsePick(felts: readonly string[]): PickView | null;
+export {};

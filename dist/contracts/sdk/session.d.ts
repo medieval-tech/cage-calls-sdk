@@ -1,4 +1,4 @@
-import type { Call } from "./calls.ts";
+import { type Call } from "./calls.ts";
 import type { Deployment } from "./deployments.ts";
 import { moveMethods } from "./migration.ts";
 import { type PasskeyOwner } from "./passkey.ts";

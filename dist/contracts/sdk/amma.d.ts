@@ -19,7 +19,7 @@ export declare const ammaOutcomes: (a: {
     label: string;
 }, b: typeof a) => Outcome[];
 export declare function registeredDefinitionId(legacy: bigint, rarity: number): bigint;
-export declare const METADATA: {
+declare const METADATA: {
     readonly seasonId: "u256";
     readonly fightId: "u256";
     readonly fighterId: "u256";

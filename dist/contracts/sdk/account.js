@@ -1,23 +1,23 @@
-import { ec, hash, num } from "starknet";
+import { ec, hash } from "starknet";
 import { MOVE_SECONDS, digestOf, moveHash, signingHash } from "./ask.js";
 import { MAX_CALLS, gachaCalls, leagueCalls } from "./calls.js";
-import { OWNER_SECONDS, PLAY_SECONDS, executionHash, executionMessage, executionOf, outsideExecution, ownerExecution, walletCall } from "./execution.js";
+import { OWNER_SECONDS, PLAY_SECONDS, executionHash, executionMessage, executionOf, outsideExecution, ownerExecution, sameCalls, walletCall } from "./execution.js";
 import { readFeed } from "./feed.js";
-import { ODDS_MOVED, hex, limbs, u256 } from "./league.js";
+import { ODDS_MOVED, bytesOf, hex, pair, u256 } from "./league.js";
 import { eventKeys, linkTypedData, signInTypedData } from "./migration.js";
-import { SERVICE_CHALLENGE, challengeOf, walletAddress, webauthnOwnerSignature } from "./passkey.js";
+import { SERVICE_CHALLENGE, challengeOf, hexOf, walletAddress, webauthnOwnerSignature } from "./passkey.js";
 import { PRE_CONFIRMED } from "./chain.js";
 import { readClient } from "./read.js";
 import { SETTLE_BLOCKS, poolView } from "./replay.js";
 import { fullAddress, parseAddress, sendCall } from "./send.js";
-import { settlePools, withSettles } from "./settles.js";
+import { SETTLE, settlePools, withSettles } from "./settles.js";
 import { SESSION_SECONDS, inSession, keyGuid, passkeyGuid, sessionMessage, sessionOf } from "./session.js";
 export const ESCAPE_STATUSES = ["none", "waiting", "ready", "expired"];
 export const escapeOf = (felts) => { const status = felts ? ESCAPE_STATUSES[Number(BigInt(felts.at(-1)))] : "none"; return { status, readyAt: status === "none" ? null : Number(BigInt(felts[0])) }; };
-export const claimsKey = (address) => `cagecalls:claims:${num.toHex(BigInt(address))}`;
+export const claimsKey = (address) => `cagecalls:claims:${hex(address)}`;
 export const playSigned = ({ priv, pub: sessionPub, sessionHash, expiresAt, cacheOwnerGuid, ownerSessionSignature }, sessionFor, execution) => {
     const { r, s } = ec.starkCurve.sign(sessionMessage(execution, sessionHash, BigInt(cacheOwnerGuid)), priv);
-    return { sessionFor, expiresAt, sessionPub, cacheOwnerGuid, ownerSessionSignature, sig: { r: num.toHex(r), s: num.toHex(s) } };
+    return { sessionFor, expiresAt, sessionPub, cacheOwnerGuid, ownerSessionSignature, sig: { r: hex(r), s: hex(s) } };
 };
 const SRC6 = "0x2ceccef7f994940b3962a6c67e0ba4fcd37df7d131417c604f91e03caecc1cd", EXECUTED = hash.getSelectorFromName("TransactionExecuted"), GUARDIAN_DROPPED = hash.getSelectorFromName("GuardianEscapedGuid"), notOnChain = (e) => /contract not found/i.test(e.message);
 const fail = (code, message, action) => Object.assign(new Error(message), { code, action });
@@ -47,8 +47,6 @@ export async function until(what, read, ok, secs = 90, rest = (_v) => 0) {
 }
 export const untilBlock = (chain, block) => until(`block ${block}`, () => chain.getBlockNumber(), (n) => n >= block, 120, (n) => Math.min(block - n - 1, SETTLE_BLOCKS - 1) * 1500);
 export const live = (s) => !!s && s.expiresAt * 1000 > Date.now();
-const hexOf = (b) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
-const bytesOf = (h) => Uint8Array.from(h.match(/../g) ?? [], (x) => parseInt(x, 16));
 const AUTH_DATA = [0x68, ...new TextEncoder().encode("authData")];
 const createdCredential = (attestation) => {
     const at = attestation.findIndex((_, i) => AUTH_DATA.every((b, j) => attestation[i + j] === b)) + AUTH_DATA.length, wide = attestation[at] === 0x59, start = at + (wide ? 3 : 2);
@@ -62,12 +60,12 @@ export function accountClient(c) {
     const read = readClient(c.readApi, fetcher), feed = readFeed(c.readApi, fetcher);
     async function api(method, path, body) {
         const res = await fetcher(`${c.service}${path}`, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(60_000) });
-        const json = await res.json().catch(() => ({}));
-        if (!res.ok)
-            throw Object.assign(new Error(json.message ?? json.error ?? `${path} answered ${res.status}`), { status: res.status, error: json.error });
-        return json;
+        if (res.ok)
+            return res.json();
+        const json = await res.json().catch(() => null);
+        throw Object.assign(new Error(json?.message ?? json?.error ?? `${path} answered ${res.status}`), { status: res.status, error: json?.error });
     }
-    const { chainId, gacha } = c.deployment, sessionFor = c.sessionFor ?? "player", SETTLE = BigInt(hash.getSelectorFromName("settle"));
+    const { chainId, gacha } = c.deployment, sessionFor = c.sessionFor ?? "player";
     const hashOf = (wallet, ask) => (ask.kind === "create" || ask.kind === "move" ? null : signingHash(chainId, c.deployment, wallet, ask));
     const here = async (p, wallet, ask, known) => {
         const prove = async (challenge, id) => {
@@ -118,10 +116,10 @@ export function accountClient(c) {
         if (owners !== String(passkeyGuid(ownerOf(me))))
             throw fail("other_passkey", "this wallet now belongs to another passkey; nothing was signed");
     }
-    const signatureOf = (me, ask, a) => webauthnOwnerSignature(ownerOf(me), hashOf(me.address, ask), { authenticatorData: bytesOf(a.authenticatorData), clientDataJSON: bytesOf(a.clientDataJSON), signature: bytesOf(a.signature) }).map((x) => `0x${x.toString(16)}`);
+    const signatureOf = (me, ask, a) => webauthnOwnerSignature(ownerOf(me), hashOf(me.address, ask), { authenticatorData: bytesOf(a.authenticatorData), clientDataJSON: bytesOf(a.clientDataJSON), signature: bytesOf(a.signature) }).map(hex);
     const ownerSignature = async (me, ask) => signatureOf(me, ask, await passkey(me, ask));
     const newSession = async (secs, sessionFor) => { const priv = `0x${hexOf(ec.starkCurve.utils.randomPrivateKey())}`, pub = ec.starkCurve.getStarkKey(priv); return { priv, play: { kind: "play", sessionFor, sessionPub: pub, expiresAt: await inSeconds(secs) } }; };
-    const keepSession = (me, s, priv, play, ownerSessionSignature) => s.keep({ owner: me.publicKeyX, session: { priv, pub: play.sessionPub, expiresAt: play.expiresAt, sessionHash: sessionOf(chainId, me.address, c.deployment, sessionFor, play.expiresAt, play.sessionPub).hash, cacheOwnerGuid: num.toHex(passkeyGuid(ownerOf(me))), ownerSessionSignature } });
+    const keepSession = (me, s, priv, play, ownerSessionSignature) => s.keep({ owner: me.publicKeyX, session: { priv, pub: play.sessionPub, expiresAt: play.expiresAt, sessionHash: sessionOf(chainId, me.address, c.deployment, sessionFor, play.expiresAt, play.sessionPub).hash, cacheOwnerGuid: hex(passkeyGuid(ownerOf(me))), ownerSessionSignature } });
     const receiptFallback = async (txHash) => {
         const r = await receipt(txHash);
         await feed.reread();
@@ -205,7 +203,7 @@ export function accountClient(c) {
     const addressIn = (text) => parseAddress(text) ?? (() => { throw fail("not_address", "this address is not valid; copy it again"); })();
     async function checkAddress(me, text) {
         const { address, whole } = addressIn(text);
-        if (address === num.toHex(BigInt(me.address)))
+        if (address === hex(me.address))
             throw fail("own_wallet", "this is your own wallet");
         const says = BigInt(address) === 0n ? "other" : await onChain({ contractAddress: address, entrypoint: "supports_interface", calldata: [SRC6] }).then((r) => (BigInt(r[0]) === 1n ? "wallet" : "other"), (e) => { if (notOnChain(e))
             return "unused"; if (/entry ?point/i.test(e.message))
@@ -222,23 +220,19 @@ export function accountClient(c) {
     catch {
         throw fail("storage", "this device cannot store its state; nothing was sent");
     } };
-    const walletKey = (me) => num.toHex(BigInt(me.address));
+    const walletKey = (me) => `cagecalls:${hex(me.address)}`;
     const kept = {};
     async function store(me) {
         if (!sealed)
             void latest().catch(() => { });
-        const key = `cagecalls:${walletKey(me)}`, v = kept[key] ??= { saved: {}, last: Promise.resolve() };
+        const key = walletKey(me), v = kept[key] ??= { saved: {}, last: Promise.resolve() };
         const turn = (step) => v.last = v.last.then(step, step);
-        const onDevice = async () => { const text = await c.storage.get(key); try {
-            return JSON.parse(text ?? "{}");
-        }
-        catch {
-            return {};
-        } };
-        await turn(async () => { v.saved = await onDevice().catch(() => v.saved); });
+        const onDevice = async () => JSON.parse(await c.storage.get(key) ?? "{}");
+        const refresh = () => stored(() => turn(async () => { v.saved = await onDevice(); }));
+        await refresh().catch(() => { });
         const mine = () => v.saved.owner === me.publicKeyX;
         return {
-            mine,
+            mine, refresh,
             get: () => (mine() ? v.saved : { ...v.saved, session: undefined }),
             keep: (patch) => stored(() => turn(async () => { const next = { ...(await onDevice()), ...patch }; await c.storage.set(key, JSON.stringify(next)); v.saved = next; })),
             clearPending: (nonce) => turn(async () => {
@@ -249,7 +243,7 @@ export function accountClient(c) {
             }),
         };
     }
-    const sendsOf = (me) => `cagecalls-send:${walletKey(me)}:`;
+    const sendsOf = (me) => `cagecalls-send:${hex(me.address)}:`;
     const openSends = (me) => stored(async () => {
         const texts = await Promise.all((await c.storage.keys(sendsOf(me))).map((k) => c.storage.get(k)));
         return texts.filter((t) => t !== null).map((t) => JSON.parse(t)).sort((a, b) => a.before - b.before);
@@ -297,13 +291,19 @@ export function accountClient(c) {
         const { block, time } = await chainNow(queue?.some((a) => a.kind === "strike") ? 20 : Infinity);
         return signed(me, s, name, pool && queue ? withSettles(calls, gacha, pool, block, queue) : calls, Math.min(time + PLAY_SECONDS, again ? again.before - 1 : Infinity), again?.nonce);
     }
+    const pendingCalls = (p) => executionOf(p.body.typedData, chainId).calls.filter((x) => !(BigInt(x.to) === BigInt(gacha) && BigInt(x.selector) === SETTLE));
     async function relay(me, s, name, match, calls, sent) {
-        let p = s.get().pending;
-        if (!p) {
-            const play = await signedPlay(me, s, name, calls);
-            await s.keep({ pending: (p = { name, match, ...play }) });
-        }
-        const resign = async () => { const calls = executionOf(p.body.typedData, chainId).calls.filter((x) => !(BigInt(x.to) === BigInt(gacha) && BigInt(x.selector) === SETTLE)), next = { ...p, ...(await signedPlay(me, s, p.name, calls, p)), before: p.before }; await s.keep({ pending: next }); return (p = next); };
+        const reserve = async () => {
+            await s.refresh();
+            const p = s.get().pending;
+            if (p)
+                return p;
+            const pending = { name, match, ...await signedPlay(me, s, name, calls) };
+            await s.keep({ pending });
+            return pending;
+        };
+        let p = await (globalThis.navigator?.locks?.request(walletKey(me), reserve) ?? reserve());
+        const resign = async () => { const next = { ...p, ...(await signedPlay(me, s, p.name, pendingCalls(p), p)), before: p.before }; await s.keep({ pending: next }); return (p = next); };
         const now = s.get().session, by = signer(p);
         if (now && by && by !== now.pub)
             await resign();
@@ -327,7 +327,7 @@ export function accountClient(c) {
     }
     const ask = (contractAddress, entrypoint, ...calldata) => onChain({ contractAddress, entrypoint, calldata });
     const balanceOf = async (token, player) => u256(await ask(token, "balance_of", player));
-    const holds = async (player, what) => ("token" in what ? (await balanceOf(what.token, player)) >= what.amount : BigInt((await ask(what.collection, "owner_of", ...limbs(what.tokenId).map(num.toHex)))[0]) === BigInt(player));
+    const holds = async (player, what) => ("token" in what ? (await balanceOf(what.token, player)) >= what.amount : BigInt((await ask(what.collection, "owner_of", ...pair(what.tokenId)))[0]) === BigInt(player));
     const nextFaucetAt = async (player) => Number((await ask(c.deployment.calls, "next_faucet_at", player))[0]);
     const ACTIONS = ["pick", "strike", "keep", "link", "migrate", "faucet", "operate"];
     const isAction = (name) => ACTIONS.includes(name);
@@ -335,11 +335,16 @@ export function accountClient(c) {
         say(`${name}: no passkey prompt`, { action: name, stage: "sending" });
         const sent = (p) => { if (isAction(p.name))
             say(`${p.name} sent; waiting for the chain`, { action: p.name, stage: "confirming" }); };
-        const leave = feed.hold(), pending = await relay(me, s, name, match, calls, sent).finally(leave);
-        await s.clearPending(pending.nonce);
+        const v = kept[walletKey(me)];
+        const play = async () => {
+            const p = await relay(me, s, name, match, calls, sent);
+            await s.clearPending(p.nonce);
+            return p;
+        };
+        const pending = await (v.play ??= play().finally(feed.hold()).finally(() => { delete v.play; }));
         if (!isAction(pending.name))
             return act(me, s, name, match, calls, say);
-        const asked = pending.name === name && pending.match === match;
+        const asked = pending.name === name && pending.match === match && sameCalls(calls, pendingCalls(pending));
         say(`${pending.name} done${asked ? "" : `; click ${name} again`}`, { action: pending.name, stage: "done", again: asked ? undefined : name, txHash: pending.txHash });
         return asked;
     }
@@ -405,7 +410,7 @@ export function accountClient(c) {
         while (v.kept && !v.kept.delivered) {
             say("arriving");
             await untilBlock(c.chain, v.mintsAt - 1);
-            const before = v.ahead, left = before && Number(v.last - BigInt((await ask(gacha, "pool", hex(BigInt(match))))[4])), calls = !before ? [deliver(match, me.address)] : left > 0 ? settleAhead(match, left) : [];
+            const before = v.ahead, left = before && Number(v.last - BigInt((await ask(gacha, "pool", hex(match)))[4])), calls = !before ? [deliver(match, me.address)] : left > 0 ? settleAhead(match, left) : [];
             if (calls.length)
                 await aside(me, s, "prize", await signedPlay(me, s, "prize", calls));
             v = await view((x) => x.kept?.delivered === true || x.ahead < before);
@@ -428,16 +433,22 @@ export function accountClient(c) {
         signInWithCode: (email, otp) => api("POST", "/auth/sign-in/email-otp", { email, otp }),
         signOut: (everywhere = false) => api("POST", everywhere ? "/auth/revoke-sessions" : "/auth/sign-out", {}),
         async deleteAccount(me) {
-            const before = me ? await inSeconds(OWNER_SECONDS) : 0, body = me ? { before, assertion: await passkey(me, { kind: "delete", before }), wallet: me } : {}, post = () => api("POST", "/delete", body);
+            const before = me ? await inSeconds(OWNER_SECONDS) : 0, body = me ? { before, assertion: await passkey(me, { kind: "delete", before }), wallet: me } : {};
+            const post = async () => {
+                const { deleted, receipt } = await api("POST", "/delete", body);
+                if (deleted !== true || (me ? typeof receipt !== "string" || !receipt.trim() : receipt !== null))
+                    throw new Error("invalid deletion receipt");
+                return receipt;
+            };
             const answer = await post().catch(async (e) => { if (e.status < 500 || (!me && (await wallet()).signedIn))
                 throw e; return me ? until("the deletion", () => post().catch((x) => { if (x.status < 500)
-                return x; throw x; }), () => true, 30) : { receipt: null }; });
+                return x; throw x; }), () => true, 30) : null; });
             if (answer instanceof Error)
                 throw answer;
             if (me)
-                for (const k of [`cagecalls:${walletKey(me)}`, claimsKey(me.address), ...(await c.storage.keys(sendsOf(me)))])
+                for (const k of [walletKey(me), claimsKey(me.address), ...(await c.storage.keys(sendsOf(me)))])
                     await c.storage.remove(k);
-            return answer.receipt;
+            return answer;
         },
         async signInWithController(controller) {
             const { challenge } = await api("POST", "/auth/controller/challenge", {});
@@ -479,7 +490,7 @@ export function accountClient(c) {
         move: async () => { await inTab(c.open, null, { kind: "move" }); },
         async signInToMove(code, o) {
             const { priv, play } = await newSession(MOVE_SECONDS, "player"), proof = (await here(c.passkey, o.wallet, play, o)), key = ec.starkCurve.sign(moveHash(chainId, o.wallet, digestOf(code)), priv);
-            const { back } = await api("POST", "/auth/app/sign-in", { code, proof, sessionPub: play.sessionPub, expiresAt: play.expiresAt, keySignature: { r: num.toHex(key.r), s: num.toHex(key.s) } }), { me } = await wallet();
+            const { back } = await api("POST", "/auth/app/sign-in", { code, proof, sessionPub: play.sessionPub, expiresAt: play.expiresAt, keySignature: { r: hex(key.r), s: hex(key.s) } }), { me } = await wallet();
             if (!me || BigInt(me.address) !== BigInt(o.wallet))
                 throw wrongWallet();
             await checkWallet(me);
